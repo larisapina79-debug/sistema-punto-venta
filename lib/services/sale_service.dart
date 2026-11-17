@@ -1,114 +1,473 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../models/sale_model.dart';
-import 'cash_closure_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'auth_service.dart';
 
 class SaleService {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  final FirebaseFirestore db;
+  final FirebaseAuth auth;
+  SaleService({
+    FirebaseFirestore? firestore,
+    FirebaseAuth? firebaseAuth,
+  })  : db = firestore ?? FirebaseFirestore.instance,
+        auth = firebaseAuth ?? FirebaseAuth.instance;
+  static double number(dynamic value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(
+          '${value ?? ''}'
+              .replaceAll(',', '')
+              .replaceAll(r'$', '')
+              .trim(),
+        ) ??
+        0;
+  }
 
-  CollectionReference<Map<String, dynamic>> get _sales =>
-      _db.collection('sales');
+  static String idOf(dynamic value) {
+    if (value is DocumentReference) return value.id;
+    return '${value ?? ''}'.trim();
+  }
 
-  Future<SaleModel> createSale({
-    required String idBranch,
-    required String idUser,
-    required List<SaleProductModel> products,
-    required List<SalePaymentModel> payments,
-    double cashReceived = 0,
-  }) async {
-    if (products.isEmpty) {
-      throw Exception('La venta no tiene productos.');
-    }
-
-    final idClosure = await CashClosureService().getOpenClosureId(
-      idBranch: idBranch,
-      idUser: idUser,
-    );
-
-    if (idClosure == null) {
-      throw Exception('No hay una caja abierta. Inicia la caja para vender.');
-    }
-
-    final total = products.fold<double>(0, (acc, p) => acc + p.subtotal);
-
-    double change = 0;
-    if (cashReceived > 0) {
-      if (cashReceived < total) {
-        throw Exception('El efectivo recibido es menor al total.');
+  static Set<String> branchIds(dynamic raw) {
+    final result = <String>{};
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          final id = idOf(
+            item['id'] ?? item['branch_id'],
+          );
+          if (id.isNotEmpty) result.add(id);
+        } else {
+          final id = idOf(item);
+          if (id.isNotEmpty) result.add(id);
+        }
       }
-      change = cashReceived - total;
+    } else if (raw != null) {
+      final id = idOf(raw);
+      if (id.isNotEmpty) result.add(id);
     }
-
-    final sale = SaleModel(
-      idCashClosure: idClosure,
-      idBranch: idBranch,
-      idUser: idUser,
-      saleDate: DateTime.now(),
-      saleStatus: true,
-      totalSale: total,
-      cashReceived: cashReceived,
-      change: change,
-      payments: payments,
-      products: products,
-    );
-
-    final ref = await _sales.add(sale.toMap());
-
-    return SaleModel(
-      idSale: ref.id,
-      idCashClosure: sale.idCashClosure,
-      idBranch: sale.idBranch,
-      idUser: sale.idUser,
-      saleDate: sale.saleDate,
-      saleStatus: sale.saleStatus,
-      totalSale: sale.totalSale,
-      cashReceived: sale.cashReceived,
-      change: sale.change,
-      payments: sale.payments,
-      products: sale.products,
-    );
+    return result;
+  }
+  static String roleOf(Map<String, dynamic> data) {
+    const keys = [
+      'role_user', 'roleUser', 'role', 'rol', 'role_users', 'user_role',
+    ];
+    for (final key in keys) {
+      final raw = data[key];
+      if (raw == null) continue;
+      final text = idOf(raw)
+          .toLowerCase()
+          .replaceAll('á', 'a')
+          .replaceAll('é', 'e')
+          .replaceAll('í', 'i')
+          .replaceAll('ó', 'o')
+          .replaceAll('ú', 'u');
+      if (text.isNotEmpty) return text;
+    }
+    return '';
   }
 
-  Future<List<SaleModel>> getSalesByClosure(String idClosure) async {
-    final snapshot =
-        await _sales.where('id_cash_closures', isEqualTo: idClosure).get();
+  static bool paymentMethodActive(Map<String, dynamic>? data) =>
+      data?['payment_methods_satatus'] == true ||
+      data?['payment_methods_status'] == true;
 
-    final list = snapshot.docs.map(SaleModel.fromFirestore).toList();
-    list.sort((a, b) => b.saleDate.compareTo(a.saleDate));
-    return list;
-  }
+  Stream<QuerySnapshot<Map<String, dynamic>>> paymentMethods() =>
+      db.collection('payment_methods').snapshots();
 
-  Future<List<SaleModel>> getSalesByDateRange({
-    required String idBranch,
-    required DateTime from,
-    required DateTime to,
+  Stream<QuerySnapshot<Map<String, dynamic>>> sales() =>
+      db.collection('sales').snapshots();
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> products() =>
+      db.collection('products').snapshots();
+
+  Future<void> createPaymentMethod(
+    String name, {
+    required String role,
   }) async {
-    final snapshot = await _sales.where('id_branches', isEqualTo: idBranch).get();
-
-    final list = snapshot.docs
-        .map(SaleModel.fromFirestore)
-        .where((s) => !s.saleDate.isBefore(from) && s.saleDate.isBefore(to))
-        .toList();
-    list.sort((a, b) => b.saleDate.compareTo(a.saleDate));
-    return list;
-  }
-
-  Future<double> getTodayTotal(String idBranch) async {
-    final now = DateTime.now();
-    final start = DateTime(now.year, now.month, now.day);
-    final end = start.add(const Duration(days: 1));
-
-    final sales = await getSalesByDateRange(
-      idBranch: idBranch,
-      from: start,
-      to: end,
+    if (!['administrador', 'supervisor']
+        .contains(role.trim().toLowerCase())) {
+      throw StateError('No tienes permiso para registrar formas de pago.');
+    }
+    final clean = name.trim();
+    if (clean.isEmpty) {
+      throw ArgumentError('Escribe el nombre de la forma de pago.');
+    }
+    final snapshot = await db.collection('payment_methods').get();
+    final exists = snapshot.docs.any(
+      (doc) =>
+          '${doc.data()['payment_methods_name'] ?? ''}'
+              .trim()
+              .toLowerCase() ==
+          clean.toLowerCase(),
     );
-
-    return sales
-        .where((s) => s.saleStatus)
-        .fold<double>(0, (acc, s) => acc + s.totalSale);
+    if (exists) throw StateError('La forma de pago ya existe.');
+    await db.collection('payment_methods').add({
+      'payment_methods_name': clean,
+      'payment_methods_satatus': true,
+    });
   }
 
-  Future<void> cancelSale(String idSale) async {
-    await _sales.doc(idSale).update({'sale_status': false});
+  Future<String> registerSale({
+    required List<Map<String, dynamic>> items,
+    required List<Map<String, dynamic>> payments,
+    Set<String>? allowedBranchIds,
+    String? selectedBranchId,
+    String? cashClosureId,
+    double? cashReceived,
+    double? change,
+  }) async {
+    final uid = auth.currentUser?.uid;
+    if (uid == null) throw StateError('Debes iniciar sesión.');
+    if (items.isEmpty) throw StateError('Agrega productos.');
+    if (payments.isEmpty) {
+      throw StateError('Selecciona al menos una forma de pago.');
+    }
+    final currentUser = auth.currentUser;
+    if (currentUser == null) {
+      throw StateError('Debes iniciar sesión.');
+    }
+    final token = await currentUser.getIdTokenResult();
+    final claimId = token.claims?['userDocId'];
+    final possibleIds = <String>{
+      if (claimId is String && claimId.trim().isNotEmpty) claimId.trim(),
+      if (Session.user != null && Session.user!.idUser.isNotEmpty)
+        Session.user!.idUser,
+      uid,
+    };
+
+    DocumentSnapshot<Map<String, dynamic>>? userDoc;
+    for (final id in possibleIds) {
+      final doc = await db.collection('users').doc(id).get();
+      if (!doc.exists || doc.data()?['authUid'] != uid) continue;
+      userDoc = doc;
+      break;
+    }
+    if (userDoc == null) {
+      throw StateError('No se encontró el usuario autenticado.');
+    }
+    final userRef = userDoc.reference;
+    final userData = userDoc.data()!;
+    final role = roleOf(userData);
+    if (!['administrador', 'supervisor', 'empleado'].contains(role)) {
+      throw StateError(
+        'El rol del usuario no es válido (rol encontrado: '
+        '"${role.isEmpty ? 'sin rol' : role}").',
+      );
+    }
+    if (userData['status'] == false) {
+      throw StateError('El usuario está desactivado.');
+    }
+    final assigned = branchIds(userData['id_branches']);
+    final branch = (selectedBranchId ?? '').trim();
+    if (branch.isEmpty) {
+      throw StateError('Selecciona una sucursal para realizar la venta.');
+    }
+    if (allowedBranchIds != null &&
+        !allowedBranchIds.contains(branch)) {
+      throw StateError('La sucursal no está permitida.');
+    }
+    if (role != 'administrador' && !assigned.contains(branch)) {
+      throw StateError('No tienes permiso para vender en esta sucursal.');
+    }
+    final closureQuery = await db
+        .collection('cash_closures')
+        .where('id_branch', isEqualTo: branch)
+        .where('status_closing', isEqualTo: false)
+        .get();
+    final openClosures = closureQuery.docs;
+    final userOpenClosures = openClosures.where((doc) {
+      final owner = idOf(doc.data()['id_users'] ?? doc.data()['id_user']);
+      return owner == userRef.id;
+    }).toList();
+    final matchingClosures = cashClosureId == null
+        ? userOpenClosures
+        : userOpenClosures.where((doc) => doc.id == cashClosureId).toList();
+    if (matchingClosures.length != 1) {
+      throw StateError(
+        matchingClosures.isEmpty
+            ? 'No hay una caja abierta válida para esta sucursal.'
+            : 'Hay varias cajas abiertas. Debes indicar la caja correspondiente.',
+      );
+    }
+    final closureRef = matchingClosures.first.reference;
+    final paymentIds = payments
+        .map((p) => idOf(p['id_payment_methods']))
+        .toSet();
+    if (paymentIds.contains('')) {
+      throw StateError('Hay una forma de pago sin identificador.');
+    }
+    final methodRefs = <String, DocumentReference<Map<String, dynamic>>>{};
+    for (final id in paymentIds) {
+      methodRefs[id] = db.collection('payment_methods').doc(id);
+    }
+    final productRefs = <String, DocumentReference<Map<String, dynamic>>>{};
+    double sentTotal = 0;
+    for (final item in items) {
+      final productId = idOf(item['id_products']);
+      final quantity = number(item['quantity_product']);
+      final price = number(item['unitPrince_product']);
+      if (productId.isEmpty) {
+        throw StateError('Hay un producto sin identificador.');
+      }
+      if (!quantity.isFinite || quantity <= 0) {
+        throw StateError('La cantidad debe ser mayor a cero.');
+      }
+      if (!price.isFinite || price < 0) {
+        throw StateError('El precio no es válido.');
+      }
+      productRefs[productId] = db.collection('products').doc(productId);
+      sentTotal += quantity * price;
+    }
+    if (sentTotal <= 0 || !sentTotal.isFinite) {
+      throw StateError('El total de la venta debe ser mayor a cero.');
+    }
+    double paid = 0;
+    for (final payment in payments) {
+      final amount = number(payment['amount']);
+      if (!amount.isFinite || amount <= 0) {
+        throw StateError('Los montos de pago deben ser mayores a cero.');
+      }
+      paid += amount;
+    }
+    if ((paid - sentTotal).abs() > 0.009) {
+      throw StateError('Las formas de pago deben sumar el total de la venta.');
+    }
+    final inventoryQuery = await db
+        .collection('inventory')
+        .where('id_branches', isEqualTo: branch)
+        .get();
+    final inventoryRefs =
+        <String, List<DocumentReference<Map<String, dynamic>>>>{};
+    for (final doc in inventoryQuery.docs) {
+      final productId = idOf(doc.data()['id_products']);
+      if (!productRefs.containsKey(productId)) continue;
+      inventoryRefs.putIfAbsent(productId, () => []).add(doc.reference);
+    }
+    for (final id in productRefs.keys) {
+      if ((inventoryRefs[id] ?? []).isEmpty) {
+        throw StateError(
+          'El producto $id no tiene inventario en la sucursal.',
+        );
+      }
+    }
+    final saleRef = db.collection('sales').doc();
+    await db.runTransaction((tx) async {
+      final requested = <String, double>{};
+      final userSnap = await tx.get(userRef);
+      final closureSnap = await tx.get(closureRef);
+      final productSnaps =
+          <String, DocumentSnapshot<Map<String, dynamic>>>{};
+      for (final entry in productRefs.entries) {
+        productSnaps[entry.key] = await tx.get(entry.value);
+      }
+      final methodSnaps =
+          <String, DocumentSnapshot<Map<String, dynamic>>>{};
+      for (final entry in methodRefs.entries) {
+        methodSnaps[entry.key] = await tx.get(entry.value);
+      }
+      final inventorySnaps =
+          <String, List<DocumentSnapshot<Map<String, dynamic>>>>{};
+      for (final entry in inventoryRefs.entries) {
+        final list = <DocumentSnapshot<Map<String, dynamic>>>[];
+        for (final ref in entry.value) {
+          list.add(await tx.get(ref));
+        }
+        inventorySnaps[entry.key] = list;
+      }
+      if (!userSnap.exists ||
+          userSnap.data()?['authUid'] != uid ||
+          userSnap.data()?['status'] == false) {
+        throw StateError('El usuario ya no está autorizado.');
+      }
+      final latestUser = userSnap.data()!;
+      final latestRole = roleOf(latestUser);
+      final latestBranches = branchIds(latestUser['id_branches']);
+      if (!['administrador', 'supervisor', 'empleado']
+          .contains(latestRole)) {
+        throw StateError('Rol no válido.');
+      }
+      if (latestRole != 'administrador' &&
+          !latestBranches.contains(branch)) {
+        throw StateError('Ya no tienes permiso en esta sucursal.');
+      }
+      final closureData = closureSnap.data();
+      final closureBranch = idOf(closureData?['id_branch']);
+      if (!closureSnap.exists ||
+          closureData?['status_closing'] != false ||
+          closureBranch != branch ||
+          idOf(closureData?['id_users'] ?? closureData?['id_user']) !=
+              userRef.id) {
+        throw StateError('La caja ya no está abierta.');
+      }
+      double netCash = 0;
+      for (final payment in payments) {
+        final methodId = idOf(payment['id_payment_methods']);
+        final snap = methodSnaps[methodId];
+        if (snap == null ||
+            !snap.exists ||
+            !paymentMethodActive(snap.data())) {
+          throw StateError('Una forma de pago ya no está activa.');
+        }
+        final name =
+            '${snap.data()?['payment_methods_name'] ?? ''}'
+                .trim()
+                .toLowerCase();
+        if (name == 'efectivo') {
+          netCash += number(payment['amount']);
+        }
+      }
+      final changeGiven = (change ?? 0) < 0 ? 0.0 : (change ?? 0);
+      final cashHandedOver = cashReceived ?? (netCash + changeGiven);
+      if (changeGiven > 0 &&
+          (cashHandedOver - changeGiven - netCash).abs() > 0.009) {
+        throw StateError('El efectivo recibido y el cambio no coinciden.');
+      }
+      double verifiedTotal = 0;
+      final savedItems = <Map<String, dynamic>>[];
+      for (final item in items) {
+        final productId = idOf(item['id_products']);
+        final snap = productSnaps[productId];
+        if (snap == null ||
+            !snap.exists ||
+            snap.data()?['status_product'] == false) {
+          throw StateError('Un producto ya no está disponible.');
+        }
+        final product = snap.data()!;
+        final quantity = number(item['quantity_product']);
+        final typeId = idOf(item['id_type']);
+        final rawTypes = product['sale_types'];
+
+        Map<String, dynamic>? selectedType;
+        if (rawTypes is List) {
+          for (final raw in rawTypes) {
+            if (raw is! Map) continue;
+            final type = Map<String, dynamic>.from(raw);
+            if (type['status'] == false) continue;
+            if (idOf(type['id_type']) == typeId) {
+              selectedType = type;
+              break;
+            }
+          }
+        }
+        final hasActiveTypes = rawTypes is List &&
+            rawTypes.any(
+              (e) => e is Map && e['status'] != false,
+            );
+        if (hasActiveTypes && selectedType == null) {
+          throw StateError(
+            'Selecciona una forma de venta válida para '
+            '${product['name_product']}.',
+          );
+        }
+        final units = selectedType == null
+            ? 1.0
+            : number(selectedType['units_per_sale'] ?? 1);
+        final price = selectedType == null
+            ? number(product['prince'] ?? product['price'])
+            : number(selectedType['price']);
+        if (!units.isFinite || units <= 0 ||
+            !price.isFinite || price < 0) {
+          throw StateError('Precio o equivalencia inválidos.');
+        }
+        if (selectedType != null &&
+            selectedType['allows_decimal'] != true &&
+            (quantity - quantity.round()).abs() > 0.000001) {
+          throw StateError(
+            'Esta forma de venta no permite cantidades decimales.',
+          );
+        }
+        if ((number(item['unitPrince_product']) - price).abs() > 0.009) {
+          throw StateError(
+            'El precio de ${product['name_product']} cambió. '
+            'Actualiza la venta.',
+          );
+        }
+        verifiedTotal += price * quantity;
+        requested[productId] =
+            (requested[productId] ?? 0) + quantity * units;
+        savedItems.add({
+          'id_products': productId,
+          'name_product': '${product['name_product'] ?? 'Producto'}',
+          'quantity_product': quantity,
+          'unitPrince_product': price,
+          'id_type': typeId,
+          'name_type': selectedType?['name_type'] ??
+              product['base_unit'] ??
+              'Unidad',
+          'units_per_sale': units,
+        });
+      }
+      if ((verifiedTotal - paid).abs() > 0.009) {
+        throw StateError(
+          'El total cambió. Revisa los productos antes de cobrar.',
+        );
+      }
+      final updates =
+          <DocumentReference<Map<String, dynamic>>, double>{};
+      for (final entry in requested.entries) {
+        final rows = inventorySnaps[entry.key] ?? [];
+        final valid = rows.where((snap) {
+          final data = snap.data();
+          return snap.exists &&
+              data != null &&
+              data['inventory_status'] == true &&
+              idOf(data['id_branches']) == branch &&
+              idOf(data['id_products']) == entry.key;
+        }).toList();
+        final available = valid.fold<double>(
+          0,
+          (totalStock, snap) => totalStock + number(snap.data()?['stock']),
+        );
+        if (available + 0.000001 < entry.value) {
+          throw StateError(
+            'Existencias insuficientes para '
+            '${productSnaps[entry.key]?.data()?['name_product']}. '
+            'Disponible: $available; requerido: ${entry.value}.',
+          );
+        }
+        double remaining = entry.value;
+        for (final snap in valid) {
+          if (remaining <= 0.000001) break;
+          final current = number(snap.data()?['stock']);
+          if (!current.isFinite || current < 0) {
+            throw StateError('Hay existencias inválidas.');
+          }
+          final discount = current < remaining ? current : remaining;
+          if (discount <= 0) continue;
+          final next = current - discount;
+          updates[snap.reference] =
+              next.abs() < 0.000001 ? 0 : next;
+          remaining -= discount;
+        }
+      }
+      for (final entry in updates.entries) {
+        final value = entry.value;
+        tx.update(entry.key, {
+          'stock': value == value.roundToDouble() ? value.toInt() : value,
+        });
+      }
+      final savedPayments = payments.map((payment) {
+        final methodId = idOf(payment['id_payment_methods']);
+        final methodData = methodSnaps[methodId]?.data();
+        return <String, dynamic>{
+          'id_payment_methods': methodId,
+          'payment_methods_name':
+              '${methodData?['payment_methods_name'] ?? payment['payment_methods_name'] ?? ''}',
+          'amount': number(payment['amount']),
+        };
+      }).toList();
+      tx.set(saleRef, {
+        'id_branch': branch,
+        'id_cash_closures': closureRef.id,
+        'id_user': userRef.id,
+        'id_users': userRef.id,
+        'payment_method': savedPayments,
+        'products': savedItems,
+        'sale_data': FieldValue.serverTimestamp(),
+        'sale_status': true,
+        'total_sale': verifiedTotal,
+        'cash_received': cashHandedOver,
+        'change': changeGiven,
+      });
+    });
+    return saleRef.id;
   }
 }

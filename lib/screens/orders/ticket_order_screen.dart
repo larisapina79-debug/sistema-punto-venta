@@ -101,17 +101,28 @@ String _qty(dynamic value) {
   final d = _num(value);
   return d == d.roundToDouble() ? d.toInt().toString() : d.toString();
 }
+
 DateTime? _date(dynamic value) {
-  if (value is Timestamp) return value.toDate();
-  if (value is DateTime) return value;
-  return null;
+  DateTime? date;
+  if (value is Timestamp) {
+    date = value.toDate();
+  } else if (value is DateTime) {
+    date = value;
+  } else if (value is String) {
+    date = DateTime.tryParse(value);
+  }
+  if (date == null) return null;
+  return date.toUtc().subtract(const Duration(hours: 6));
 }
+
 String _two(int n) => n.toString().padLeft(2, '0');
 String _fmtDate(DateTime? d) {
   return d == null ? '—' : '${_two(d.day)}/${_two(d.month)}/${d.year}';
 }
-String _fmtDateTime(DateTime d) {
-  return '${_fmtDate(d)} ${_two(d.hour)}:${_two(d.minute)}';
+String _fmtTime(DateTime d) {
+  final hour = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  final suffix = d.hour < 12 ? 'a.m.' : 'p.m.';
+  return '$hour:${_two(d.minute)} $suffix';
 }
 String _normalizeStatus(String raw) {
   final status = raw.trim().toLowerCase();
@@ -251,9 +262,13 @@ class _TicketData {
         : _text(branch['branch_name']);
     final branchLogo = _text(branch['branch_logo']);
     final branchPhone = _text(branch['phone_number']);
-    final client = _text(order['client_name']).isEmpty
+       final clientRaw = _text(order['client_name']);
+    final client = clientRaw.isEmpty
         ? '—'
-        : _text(order['client_name']);
+        : clientRaw
+            .split(RegExp(r'\s+'))
+            .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1))
+            .join(' ');
     final status = _normalizeStatus(
       _text(order['order_status']),
     );
@@ -404,26 +419,22 @@ class _TicketData {
           ? '¡Gracias por tu preferencia!'
           : 'Presenta este ticket para entregar tu pedido';
     }
+    final orderDate = _date(order['order_date']);
+    final deliveryDate = _date(order['delivery_date']);
     return _TicketData(
       branchName: branchName,
       branchLogo: branchLogo,
       branchPhone: branchPhone,
       fileName: 'ticket_pedido.pdf',
-      rows: [
-        MapEntry(
-          'Fecha del pedido:',
-          _fmtDate(_date(order['order_date'])),
-        ),
-        MapEntry(
-          'Fecha de entrega:',
-          _fmtDate(_date(order['delivery_date'])),
-        ),
+           rows: [
+        MapEntry('Fecha del pedido:', _fmtDate(orderDate)),
+        if (orderDate != null)
+          MapEntry('Hora del pedido:', _fmtTime(orderDate)),
+        MapEntry('Fecha de entrega:', _fmtDate(deliveryDate)),
+        if (status == 'entregado' && deliveryDate != null)
+          MapEntry('Hora de entrega:', _fmtTime(deliveryDate)),
         MapEntry('Cliente:', client),
         MapEntry('Estado:', _statusLabel(status)),
-        MapEntry(
-          'Fecha de emisión:',
-          _fmtDateTime(DateTime.now()),
-        ),
       ],
       lines: lines,
       amounts: amounts,

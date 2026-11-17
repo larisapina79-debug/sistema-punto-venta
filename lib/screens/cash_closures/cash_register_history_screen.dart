@@ -115,7 +115,8 @@ void _changeInitialCash(double change) {
     selection: TextSelection.collapsed(offset: text.length),
   );
 }
-  Future<void> _load() async {
+    Future<void> _load() async {
+    if (!_puedeVerCortes) return;
     if (!mounted) return;
     setState(() {
       _loading = true;
@@ -243,6 +244,10 @@ void _changeInitialCash(double change) {
     bool get _esAdministrador =>
       (Session.user?.roleUser ?? '').toString().trim().toLowerCase() ==
       'administrador';
+    bool get _puedeVerCortes {
+    final rol = (Session.user?.roleUser ?? '').toString().trim().toLowerCase();
+    return rol == 'administrador' || rol == 'supervisor';
+  }
 
   String _idDe(dynamic item) {
     if (item == null) return '';
@@ -751,97 +756,255 @@ Widget _periodSelector() {
     );
   }
 
-  Widget _branchDropdown() {
-    const allKey = '__all__';
-    return PopupMenuButton<String>(
-      tooltip: '',
-      padding: EdgeInsets.zero,
-      offset: const Offset(0, 48),
-      color: Colors.white,
-      elevation: 8,
-      shadowColor: const Color(0x33000000),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: _kBorderLight),
-      ),
-      onSelected: (value) {
-        setState(() {
-          _branch = value == allKey ? null : value;
-          _page = 0;
-        });
-      },
-      itemBuilder: (context) {
-        PopupMenuItem<String> option(String value, String label) {
-          final selected =
-              (value == allKey && _branch == null) || value == _branch;
-          return PopupMenuItem<String>(
-            value: value,
-            height: 44,
-              child: Row(
-              children: [
-                Expanded(
+ 
+Widget _branchDropdown() {
+  const allKey = '__all__';
+
+  return LayoutBuilder(
+    builder: (context, constraints) {
+      final buttonWidth = constraints.maxWidth;
+
+      return PopupMenuButton<String>(
+        tooltip: '',
+        padding: EdgeInsets.zero,
+        offset: const Offset(0, 6),
+        position: PopupMenuPosition.under,
+        color: Colors.white,
+        elevation: 8,
+        shadowColor: const Color(0x33000000),
+        constraints: BoxConstraints(
+          minWidth: buttonWidth,
+          maxWidth: buttonWidth,
+          maxHeight: 350,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(
+            color: _kGreen,
+            width: 1.5,
+          ),
+        ),
+        onSelected: (value) {
+          setState(() {
+            _branch = value == allKey ? null : value;
+            _page = 0;
+          });
+        },
+        itemBuilder: (context) {
+          String query = '';
+          final searchController = TextEditingController();
+
+          return [
+            PopupMenuItem<String>(
+              enabled: false,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 6,
+              ),
+              child: StatefulBuilder(
+                builder: (context, setMenuState) {
+                  final filtered = _allBranches.where((branch) {
+                    return branch
+                        .toLowerCase()
+                        .contains(query.toLowerCase());
+                  }).toList();
+
+                  Widget option(String value, String label) {
+                    final selected =
+                        (value == allKey && _branch == null) ||
+                        value == _branch;
+
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () {
+                        Navigator.of(context).pop(value);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 9,
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 27,
+                              height: 27,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: selected
+                                    ? _kGreen
+                                    : Colors.white,
+                                border: selected
+                                    ? null
+                                    : Border.all(
+                                        color: _kBorderLight,
+                                        width: 2,
+                                      ),
+                              ),
+                              child: selected
+                                  ? const Icon(
+                                      Icons.check_rounded,
+                                      color: Colors.white,
+                                      size: 19,
+                                    )
+                                  : null,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: _kBlack,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextField(
+                        controller: searchController,
+                        cursorColor: _kGreen,
+                        onChanged: (value) {
+                          setMenuState(() {
+                            query = value.trim();
+                          });
+                        },
+                        style: const TextStyle(
+                          color: _kBlack,
+                          fontSize: 14,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Buscar sucursal...',
+                          hintStyle: const TextStyle(
+                            color: Color(0xFF9E9E9E),
+                            fontSize: 13,
+                          ),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            color: _kGreen,
+                            size: 21,
+                          ),
+                          filled: true,
+                          fillColor: Colors.white,
+                          isDense: true,
+                          contentPadding:
+                              const EdgeInsets.symmetric(
+                            vertical: 12,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius:
+                                BorderRadius.circular(10),
+                            borderSide: const BorderSide(
+                              color: _kBorderLight,
+                              width: 1.2,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius:
+                                BorderRadius.circular(10),
+                            borderSide: const BorderSide(
+                              color: _kGreen,
+                              width: 1.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxHeight: 245,
+                        ),
+                        child: ListView(
+                          shrinkWrap: true,
+                          padding: EdgeInsets.zero,
+                          children: [
+                            if ('Todas'
+                                .contains(query.toLowerCase()))
+                              option(
+                                allKey,
+                                'Todas',
+                              ),
+                            ...filtered.map(
+                              (branch) => option(branch, branch),
+                            ),
+                            if (filtered.isEmpty &&
+                                !'Todas'
+                                    .contains(query.toLowerCase()))
+                              const Padding(
+                                padding: EdgeInsets.all(14),
+                                child: Text(
+                                  'Sin resultados',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Color(0xFF888888),
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ];
+        },
+        child: Container(
+          height: 46,
+          width: double.infinity,
+          padding: const EdgeInsets.only(
+            left: 12,
+            right: 8,
+          ),
+          decoration: BoxDecoration(
+            color: _kGreen.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: _kGreen,
+              width: 1.5,
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
                   child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
+                    _branch ?? 'Sucursales',
+                    maxLines: 1,
                     style: const TextStyle(
                       color: _kBlack,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
-                if (selected)
-                  const Icon(
-                    Icons.check_rounded,
-                    color: _kGreen,
-                    size: 22,
-                    ),
-                ],
               ),
-            );
-          }
-        return [
-          option(allKey, 'Todas las sucursales'),
-          ..._allBranches.map((b) => option(b, b)),
-        ];
-      },
-      child: Container(
-        height: 46,
-        width: double.infinity,
-        padding: const EdgeInsets.only(left: 12, right: 8),
-        decoration: BoxDecoration(
-          color: _kGreen.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: _kGreen, width: 1.5),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-             child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                _branch ?? 'Todas las sucursales',
-                maxLines: 1,
-                style: const TextStyle(
-                  color: _kBlack,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
+              const SizedBox(width: 4),
+              const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: _kGreen,
+                size: 23,
               ),
-            ),
+            ],
           ),
-            const SizedBox(width: 4),
-            const Icon(
-              Icons.keyboard_arrow_down_rounded,
-              color: _kGreen,
-              size: 23,
-            ),
-          ],
         ),
-      ),
-    );
-  }
+      );
+    },
+  );
+}
 
   Widget _filters() {
     return LayoutBuilder(
@@ -1560,9 +1723,13 @@ Widget _periodSelector() {
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        shape: BoxShape.circle,
-        color: Color(0xFFE0F4EC),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEAF5F7),
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(
+          color: const Color(0xFFE0E0E0),
+          width: 1,
+        ),
       ),
       child: Text(
         _initials(name),
@@ -1575,51 +1742,32 @@ Widget _periodSelector() {
     );
   }
 
-  Widget _statusBadge(_ClosureView c) {
-    late final String text;
-    late final Color bg;
-    late final Color fg;
-    late final Color border;
-    if (!c.isClosed) {
-      text = 'En curso';
-      bg = const Color(0xFFE3F0FD);
-      fg = _kBlue;
-      border = const Color(0xFFB9D6F5);
-    } else if (c.difference == 0) {
-      text = 'Cuadrada';
-      bg = _kGreen.withValues(alpha: 0.15);
-      fg = _kGreen;
-      border = _kGreen;
-    } else if (c.difference < 0) {
-      text = 'Faltante';
-      bg = const Color(0xFFFDECEA);
-      fg = const Color(0xFFC62828);
-      border = const Color(0xFFEF9A9A);
-    } else {
-      text = 'Sobrante';
-      bg = const Color(0xFFFFF3E0);
-      fg = const Color(0xFFE65100);
-      border = const Color(0xFFFFB74D);
-    }
-    return Container(
-      width: 96,
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: border),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: fg,
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
+ Widget _statusBadge(_ClosureView c) {
+  late final String text;
+  late final Color fg;
+  if (!c.isClosed) {
+    text = 'En curso';
+    fg = _kBlue;
+  } else if (c.difference == 0) {
+    text = 'Cuadrada';
+    fg = _kGreen;
+  } else if (c.difference < 0) {
+    text = 'Faltante';
+    fg = const Color(0xFFC62828);
+  } else {
+    text = 'Sobrante';
+    fg = const Color(0xFFE65100);
   }
+  return Text(
+    text,
+    textAlign: TextAlign.center,
+    style: TextStyle(
+      color: fg,
+      fontSize: 13,
+      fontWeight: FontWeight.w700,
+    ),
+  );
+}
 
   Widget _timeBlock({
     required String title,
@@ -1711,8 +1859,11 @@ Widget _periodSelector() {
       fontWeight: FontWeight.w700,
     );
 
-    Widget titled(String title, Widget content) {
-      return Column(
+   Widget titled(String title, Widget content) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Text(
@@ -1725,12 +1876,13 @@ Widget _periodSelector() {
           const SizedBox(height: 10),
           content,
         ],
-      );
-    }
+      ),
+    );
+  }
 
     return _PressableCard(
       onTap: () => _openClosureDetails(c),
-      padding: const EdgeInsets.fromLTRB(26, 14, 12, 14),
+      padding: const EdgeInsets.fromLTRB(26, 12, 12, 12),
       shadowColor: const Color(0x0F000000),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(13),
@@ -1741,17 +1893,16 @@ Widget _periodSelector() {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Empleado y sucursal sin encabezado.
                   Expanded(
                     flex: _fEmployee,
                     child: Padding(
-                      padding: const EdgeInsets.only(top: 2),
+                        padding: EdgeInsets.zero,
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           Padding(
                             padding: const EdgeInsets.only(right: 8),
-                            child: _avatar(c.userName, size: 58),
+                            child: _avatar(c.userName, size: 80),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -1985,27 +2136,31 @@ Widget _periodSelector() {
                       children: [
                         Padding(
                           padding: const EdgeInsets.only(right: 5),
-                          child: _avatar(c.userName, size: 50),
+                          child: _avatar(c.userName, size: 76),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
                                 c.userName,
-                                maxLines: 1,
+                                maxLines: 3,
+                                softWrap: true,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: _kBlack,
-                                  fontSize: 15,
+                                  fontSize: 14,
+                                  height: 1.2,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                               const SizedBox(height: 4),
                               Text(
                                 '${c.branch} • ${c.role}',
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: _kSoftGray,
@@ -2051,11 +2206,6 @@ Widget _periodSelector() {
                         ),
                       ],
                     ),
-                  ),
-                  const Divider(
-                    height: 1,
-                    thickness: 1,
-                    color: Color(0xFFEAEAEA),
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(
@@ -2289,6 +2439,19 @@ Widget _pageButton(
 
   @override
   Widget build(BuildContext context) {
+    if (!_puedeVerCortes) {
+      return Scaffold(
+        backgroundColor: _kBackground,
+        appBar: const AppHeader(currentRoute: '/cortes'),
+        drawer: const AppDrawer(currentRoute: '/cortes'),
+        body: const Center(
+          child: Text(
+            'No tienes permiso para ver esta pantalla',
+            style: TextStyle(color: _kGrayText, fontSize: 18),
+          ),
+        ),
+      );
+    }
     final base = _baseFiltered;
     final filtered = _filtered;
     final total = filtered.length;

@@ -46,3 +46,6 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+admin_tools/node_modules/
+admin_tools/serviceAccountKey.json

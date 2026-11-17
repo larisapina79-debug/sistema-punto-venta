@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/primary_button.dart';
 import 'ticket_order_screen.dart';
+import 'dart:async';
 
 const Color _teal = Color(0xFF63B7C4);
 const Color _green = Color(0xFF0F6B1F);
@@ -71,13 +72,29 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   Map<String, dynamic> _order = {};
   String _resolvedBranchName = '';
   DateTime? _deliveryDate;
-  OverlayEntry? _activeMessage;
+  String? _alertMessage;
+  bool _alertIsError = false;
+  Timer? _alertTimer;
   String get _userId {
     final id = (Session.user?.idUser ?? '').toString().trim();
     return id.isNotEmpty ? id : widget.currentUserId.trim();
   }
+  bool get _esEmpleado =>
+      (Session.user?.roleUser ?? '').trim().toLowerCase() == 'empleado';
   bool get _isClosed =>  _status == 'cancelado' || _status == 'entregado';
   String _text(dynamic value) => value?.toString().trim() ?? '';
+  String _cap(String value) {
+    final t = value.trim();
+    if (t.isEmpty) return t;
+    return t[0].toUpperCase() + t.substring(1);
+  }
+  String _capWords(String value) {
+    return value
+        .trim()
+        .split(RegExp(r'\s+'))
+        .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1))
+        .join(' ');
+  }
   double _number(dynamic value) {
     if (value is num) return value.toDouble();
     return double.tryParse(
@@ -177,7 +194,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       (_total > 0 && _balance <= 0.009);
   String get _clientName {
     final name = _text(_order['client_name']);
-    return name.isEmpty ? 'Cliente sin nombre' : name;
+    return name.isEmpty ? 'Cliente sin nombre' : _capWords(name);
   }
   String get _branchName {
     if (_resolvedBranchName.isNotEmpty) {
@@ -304,9 +321,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   @override
   void dispose() {
-    _activeMessage?.remove();
-    _activeMessage?.dispose();
-    _activeMessage = null;
+    _alertTimer?.cancel();
     _scrollController.dispose();
     _paymentMethodSearchController.dispose();
     for (final payment in _selectedPayments) {
@@ -314,79 +329,70 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
     super.dispose();
   }
-  void _message(String message, {bool isError = false}) {
+    void _message(String message, {bool isError = false}) {
     if (!mounted) return;
-    _activeMessage?.remove();
-    _activeMessage?.dispose();
-    _activeMessage = null;
-    final color = isError
-        ? const Color(0xFFC62828)
-        : const Color(0xFF2E7D32);
-    final background = isError
-        ? const Color(0xFFFDECEA)
-        : const Color(0xFFE8F5E9);
-    final border = isError
-        ? const Color(0xFFF5B5AE)
-        : const Color(0xFFA5D6A7);
-    final entry = OverlayEntry(
-      builder: (overlayContext) => Positioned(
-        top: MediaQuery.of(overlayContext).padding.top + 16,
-        left: 16,
-        right: 16,
-        child: Center(
-          child: Material(
-            color: Colors.transparent,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 380),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: background,
-                  border: Border.all(color: border, width: 1),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      isError
-                          ? Icons.error_outline_rounded
-                          : Icons.check_circle,
-                      color: color,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 12),
-                    Flexible(
-                      child: Text(
-                        message,
-                        textScaler: TextScaler.noScaling,
-                        style: TextStyle(
-                          color: color,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
+    _alertTimer?.cancel();
+    setState(() {
+      _alertMessage = message;
+      _alertIsError = isError;
+    });
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
+    _alertTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted) return;
+      setState(() => _alertMessage = null);
+    });
+  }
+  Widget _messageBanner() {
+    final message = _alertMessage;
+    if (message == null) return const SizedBox.shrink();
+    final isError = _alertIsError;
+    final color =
+        isError ? const Color(0xFFD11A1A) : const Color(0xFF188038);
+    final background =
+        isError ? const Color(0xFFFDECEC) : const Color(0xFFE8F5E9);
+    final outline =
+        isError ? const Color(0xFFFFAAA5) : const Color(0xFFA5D6A7);
+    return Center(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 460),
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(17),
+          border: Border.all(color: outline, width: 1),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              isError
+                  ? Icons.error_outline_rounded
+                  : Icons.check_circle_outline_rounded,
+              color: color,
+              size: 24,
+            ),
+            const SizedBox(width: 16),
+            Flexible(
+              child: Text(
+                message,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
-    _activeMessage = entry;
-    Overlay.of(context).insert(entry);
-    Future.delayed(const Duration(seconds: 4), () {
-      if (_activeMessage == entry) {
-        entry.remove();
-        entry.dispose();
-        _activeMessage = null;
-      }
-    });
   }
 
   Future<void> _resolveBranchName(dynamic branchValue) async {
@@ -740,7 +746,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
  
   Future<void> _registerPayment() async {
-    if (_registeringPayment) return;
+    if (_registeringPayment || !_esEmpleado) return;
     if (_isClosed) {
       _message(
         'No se pueden registrar pagos en este pedido.',
@@ -979,7 +985,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 
   Future<void> _editDeliveryDate() async {
-    if (_saving) return;
+    if (_saving || !_esEmpleado) return;
     final today = _dayOnly(DateTime.now());
     final selected = await _showOrderCalendar(
       initial: _deliveryDate ?? today,
@@ -1118,7 +1124,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         ),
         const SizedBox(height: 7),
         InkWell(
-          onTap: _saving ? null : _editDeliveryDate,
+          onTap: (_saving || !_esEmpleado) ? null : _editDeliveryDate,
           borderRadius: BorderRadius.circular(12),
           child: Container(
             height: 48,
@@ -1157,7 +1163,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       color: _teal,
                     ),
                   )
-                else
+                else if (_esEmpleado)
                   const Icon(
                     Icons.edit_outlined,
                     color: _muted,
@@ -1184,7 +1190,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             'Teléfono',
             _text(_order['client_phone']),
           ),
-          _detailRow('Sucursal', _branchName),
+          _detailRow('Sucursal', _cap(_branchName)),
           _detailRow(
             'Fecha del pedido',
             _formatDate(_date(_order['order_date'])),
@@ -1193,7 +1199,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           const SizedBox(height: 8),
           _detailRow(
             'Observaciones',
-            _text(_order['observations_order']),
+           _cap(_text(_order['observations_order'])),
           ),
         ],
       ),
@@ -1216,12 +1222,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             ),
           ...products.map((product) {
             final item = product is Map ? product : const {};
-            final name = _text(item['name_product']);
+            final name = _cap(_text(item['name_product']));
             final quantity = _number(item['quantity_product']);
             final unitPrice = _number(item['unitPrice_product']);
             final subtotal = _number(item['total_detailSale']);
             final saleType = _text(item['sale_type_name']);
-            final description = _text(item['description_product']);
+            final description = _cap(_text(item['description_product']));
             final isCustom =item['is_custom_order_product'] == true;
             return Container(
               margin: const EdgeInsets.only(bottom: 9),
@@ -1588,7 +1594,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             height: 22,
             color: Color(0xFFEEEEEE),
           ),
-          if (hasBalance) ...[
+          if (hasBalance && _esEmpleado) ...[
             const SizedBox(height: 16),
             const Divider(color: Color(0xFFEEEEEE)),
             const SizedBox(height: 10),
@@ -1705,9 +1711,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           ? 'Este pedido está cancelado.'
                           : _status == 'entregado'
                               ? 'Este pedido ya fue entregado.'
-                              : _isFullyPaid
-                                  ? 'El pedido está completamente pagado.'
-                                  : 'El pedido no tiene saldo pendiente.',
+                              : hasBalance
+                                  ? 'Solo el empleado puede registrar pagos de este pedido.'
+                                  : _isFullyPaid
+                                      ? 'El pedido está completamente pagado.'
+                                      : 'El pedido no tiene saldo pendiente.',
                       style: TextStyle(
                         color: _status == 'cancelado'
                             ? const Color(0xFFC62828)
@@ -1838,9 +1846,19 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
               )
             : _order.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No hay información disponible del pedido.',
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      children: [
+                        _messageBanner(),
+                        const Expanded(
+                          child: Center(
+                            child: Text(
+                              'No hay información disponible del pedido.',
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   )
                 : SingleChildScrollView(
@@ -1858,6 +1876,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           crossAxisAlignment:
                               CrossAxisAlignment.stretch,
                           children: [
+                            _messageBanner(),
                             _header(),
                             const SizedBox(height: 26),
                             if (mobile) ...[

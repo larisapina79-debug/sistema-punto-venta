@@ -15,11 +15,11 @@ dependencies:
 
   # Firebase
   firebase_core: ^4.15.0
-  firebase_auth: ^6.7.0
+  firebase_auth: ^6.7.1
   cloud_firestore: ^6.10.0
   firebase_storage: ^13.6.0
   firebase_messaging: ^16.7.0
-  shared_preferences: ^2.3.0
+  shared_preferences: ^2.5.6
   bcrypt: ^1.2.0
   image_picker: ^1.2.4
   image: ^4.12.0
@@ -30,6 +30,15 @@ dependencies:
   share_plus: ^13.3.1
   url_launcher: ^6.3.3
   intl: ^0.20.3
+  cloud_functions: ^6.5.1
+  http: ^1.2.0
+  crypto: ^3.0.8
+  firebase_app_check: ^0.4.9
+  mobile_scanner: ^7.5.0
+  camera: ^0.12.2
+  google_mlkit_barcode_scanning: ^1.0.3
+  google_mlkit_text_recognition: ^1.0.3
+  google_mlkit_commons: ^1.0.3
 dev_dependencies:
   flutter_test:
     sdk: flutter

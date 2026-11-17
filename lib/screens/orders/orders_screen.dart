@@ -31,7 +31,6 @@ String _groupThousands(String value) {
   );
   return parts.length > 1 ? '$grouped.${parts.sublist(1).join('.')}' : grouped;
 }
-
 class _ThousandsInputFormatter extends TextInputFormatter {
   const _ThousandsInputFormatter();
 
@@ -59,8 +58,6 @@ class _ThousandsInputFormatter extends TextInputFormatter {
     );
   }
 }
-
-
 class OrdersScreen extends StatefulWidget {
   final Set<String>? cashClosureOrderIds;
   const OrdersScreen({
@@ -70,7 +67,6 @@ class OrdersScreen extends StatefulWidget {
   @override
   State<OrdersScreen> createState() => _OrdersScreenState();
 }
-
 class _OrdersScreenState extends State<OrdersScreen>
     with SingleTickerProviderStateMixin {
   static const int _pageSize = 5;
@@ -217,7 +213,6 @@ class _OrdersScreenState extends State<OrdersScreen>
     }
     return status.isEmpty ? 'Pendiente' : status;
   }
-
   Color _statusColor(String status) {
     switch (status) {
       case 'entregado':
@@ -230,7 +225,6 @@ class _OrdersScreenState extends State<OrdersScreen>
         return _accent;
     }
   }
-
   String _branchName(String id) {
     for (final b in _branches) {
       if (_text(b['id']) == id) {
@@ -385,30 +379,65 @@ class _OrdersScreenState extends State<OrdersScreen>
                             selectedDate = _dayOnly(date);
                           });
                         },
-                      ),
+                      ),               
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 8, 20, 16),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            OutlinedButton(
-                              onPressed: () {
-                                Navigator.of(dialogContext).pop();
-                              },
-                              child: const Text('Cancelar'),
-                            ),
-                            const SizedBox(width: 12),
-                            ElevatedButton(
-                              onPressed: () {
-                                Navigator.of(dialogContext).pop(
-                                  selectedDate,
-                                );
-                              },
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: _accent,
-                                foregroundColor: Colors.white,
+                            SizedBox(
+                              width: 130,
+                              height: 40,
+                              child: OutlinedButton(
+                                onPressed: () {
+                                  Navigator.of(dialogContext).pop();
+                                },
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: _red,
+                                  backgroundColor: Colors.white,
+                                  side: const BorderSide(
+                                    color: _red,
+                                    width: 1.6,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(15),
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  textStyle: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                child: const Text('Cancelar'),
                               ),
-                              child: const Text('Aceptar'),
+                            ),
+                            const SizedBox(width: 15),
+                            SizedBox(
+                              width: 120,
+                              height: 40,
+                              child: ElevatedButton(
+                                onPressed: () {
+                                  Navigator.of(dialogContext).pop(selectedDate);
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFE7F4F7),
+                                  foregroundColor: Colors.black,
+                                  elevation: 0,
+                                  side: const BorderSide(
+                                    color: _accent,
+                                    width: 1.6,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(15),
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  textStyle: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                child: const Text('Aceptar'),
+                              ),
                             ),
                           ],
                         ),
@@ -752,9 +781,7 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              inputFormatters: const [
-                _ThousandsInputFormatter(),
-              ],
+              inputFormatters: const [_ThousandsInputFormatter()],
               onChanged: (_) {
                 setDialogState(() => errorMessage = null);
               },
@@ -1185,7 +1212,7 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
     String value, {
     Map<String, double>? paymentMethods,
   }) async {
-    if (id.isEmpty || (!_canManage && !_isEmployee)) return;
+    if (id.isEmpty || !_isEmployee) return;
     final paymentUserId = (Session.user?.idUser ?? '').toString().trim();
     if (value == 'entregado' && paymentMethods != null &&
         paymentMethods.isNotEmpty && paymentUserId.isEmpty) {
@@ -1405,30 +1432,237 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
     );
   }
 
+ 
   Future<void> _openBranchMenu() async {
-    if (_isEmployee) return;
-    final selected = await _openMenuAt(
-      _branchKey.currentContext,
-      current: _branchFilter ?? '',
-      options: [
-        const MapEntry('', 'Todas las sucursales'),
-        ..._branches.map((b) {
-          final name = _text(b['branch_name']);
-          return MapEntry(
-            _text(b['id']),
-            name.isEmpty ? 'Sucursal sin nombre' : name,
+  if (_isEmployee) return;
+  final anchorContext = _branchKey.currentContext;
+  if (anchorContext == null) return;
+  final buttonBox = anchorContext.findRenderObject() as RenderBox?;
+  if (buttonBox == null || !buttonBox.hasSize) return;
+  final buttonPosition = buttonBox.localToGlobal(Offset.zero);
+  final buttonWidth = buttonBox.size.width;
+  final buttonHeight = buttonBox.size.height;
+  final searchController = TextEditingController();
+  String query = '';
+  final selected = await showGeneralDialog<String>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Cerrar sucursales',
+    barrierColor: Colors.transparent,
+    transitionDuration: const Duration(milliseconds: 100),
+    pageBuilder: (dialogContext, animation, secondaryAnimation) {
+      return StatefulBuilder(
+        builder: (dialogContext, setMenuState) {
+          final screen = MediaQuery.sizeOf(dialogContext);
+          final keyboard = MediaQuery.viewInsetsOf(dialogContext).bottom;
+          final menuWidth = buttonWidth;
+          final left = buttonPosition.dx;
+          final below = buttonPosition.dy + buttonHeight + 6;
+          final availableBelow = screen.height - keyboard - below - 8;
+          final availableAbove = buttonPosition.dy - 8;
+          final openAbove =
+              availableBelow < 160 && availableAbove > availableBelow;
+          final maxHeight = (openAbove
+                  ? availableAbove
+                  : availableBelow)
+              .clamp(0.0, 350.0)
+              .toDouble();
+          final options = <MapEntry<String, String>>[
+            const MapEntry('', 'Todas'),
+            ..._branches.map((branch) {
+              final name = _text(branch['branch_name']);
+              return MapEntry(
+                _text(branch['id']),
+                name.isEmpty ? 'Sucursal sin nombre' : name,
+              );
+            }),
+          ];
+          final filtered = options.where((option) {
+            return option.value.toLowerCase().contains(query);
+          }).toList();
+          Widget option(MapEntry<String, String> item) {
+            final isSelected =
+                (_branchFilter ?? '') == item.key;
+            return InkWell(
+              onTap: () {
+                Navigator.of(dialogContext).pop(item.key);
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 29,
+                      height: 29,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isSelected
+                            ? _accent
+                            : Colors.white,
+                        border: isSelected
+                            ? null
+                            : Border.all(
+                                color: const Color(0xFFDADADA),
+                                width: 2.5,
+                              ),
+                      ),
+                      child: isSelected
+                          ? const Icon(
+                              Icons.check_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        item.value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _textDark,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+          final menu = Material(
+            color: Colors.white,
+            elevation: 8,
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              constraints: BoxConstraints(
+                maxHeight: maxHeight,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: _accent,
+                  width: 1.5,
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: TextField(
+                      controller: searchController,
+                      cursorColor: _accent,
+                      onChanged: (value) {
+                        setMenuState(() {
+                          query = value.trim().toLowerCase();
+                        });
+                      },
+                      style: const TextStyle(
+                        color: _textDark,
+                        fontSize: 14,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'Buscar sucursal...',
+                        hintStyle: const TextStyle(
+                          color: _hint,
+                          fontSize: 13,
+                        ),
+                        prefixIcon: const Icon(
+                          Icons.search_rounded,
+                          color: _accent,
+                          size: 21,
+                        ),
+                        filled: true,
+                        fillColor: Colors.white,
+                        isDense: true,
+                        contentPadding:
+                            const EdgeInsets.symmetric(
+                          vertical: 12,
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius:
+                              BorderRadius.circular(12),
+                          borderSide: const BorderSide(
+                            color: _borderGrey,
+                            width: 1.2,
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius:
+                              BorderRadius.circular(12),
+                          borderSide: const BorderSide(
+                            color: _accent,
+                            width: 1.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.only(bottom: 8),
+                      children: [
+                        ...filtered.map(option),
+                        if (filtered.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: Text(
+                              'Sin resultados',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: _muted,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
           );
-        }),
-      ],
-    );
-    if (selected == null || !mounted) return;
-    final branch = selected.isEmpty ? null : selected;
-    if (branch != null && !_canAccessBranch(branch)) return;
-    setState(() {
-      _branchFilter = branch;
-      _page = 0;
-    });
-  }
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    Navigator.of(dialogContext).pop();
+                  },
+                ),
+              ),
+              Positioned(
+                left: left,
+                top: openAbove
+                    ? buttonPosition.dy - maxHeight - 6
+                    : below,
+                width: menuWidth,
+                child: menu,
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+  searchController.dispose();
+  if (selected == null || !mounted) return;
+  final branch = selected.isEmpty ? null : selected;
+  if (branch != null && !_canAccessBranch(branch)) return;
+  setState(() {
+    _branchFilter = branch;
+    _page = 0;
+  });
+}
 
   void _openForm() {
     showDialog<void>(
@@ -1571,7 +1805,8 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
     );
   }
 
-  Widget _nuevoButton() {
+    Widget _nuevoButton() {
+    if (!_isEmployee) return const SizedBox.shrink();
     return SizedBox(
       height: 48,
       child: NuevoButton(onPressed: _openForm),
@@ -1701,7 +1936,7 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
   }
 
   Widget _branchFilterField() {
-    var name = 'Todas las sucursales';
+    var name = 'Sucursales';
     if (_branchFilter != null) {
       name = _branchName(_branchFilter!);
     }

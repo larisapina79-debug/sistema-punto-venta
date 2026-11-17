@@ -46,6 +46,29 @@ String _ordFmtDate(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/'
     '${d.month.toString().padLeft(2, '0')}/'
     '${d.year}';
+  class _FirstUpperFormatter extends TextInputFormatter {
+  const _FirstUpperFormatter();
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text;
+    final i = text.indexOf(RegExp(r'\S'));
+    if (i < 0) return newValue;
+    final first = text[i].toUpperCase();
+    if (first == text[i] || first.length != 1) return newValue;
+    return newValue.copyWith(
+      text: text.substring(0, i) + first + text.substring(i + 1),
+    );
+  }
+}
+
+String _capitalizar(String texto) {
+  final t = texto.trim();
+  if (t.isEmpty) return t;
+  return t[0].toUpperCase() + t.substring(1);
+}
 class OrderFormScreen extends StatefulWidget {
   const OrderFormScreen({super.key});
   @override
@@ -390,7 +413,7 @@ void removeAdvancePayment(int index) {
                                     ? null
                                     : () async {
                                         final name =
-                                            nameController.text.trim();
+                                           _capitalizar(nameController.text);
                                         if (name.isEmpty) {
                                           setDialogState(() {
                                             error = 'Escribe un nombre.';
@@ -537,8 +560,8 @@ void removeAdvancePayment(int index) {
   }
   void saveCustomOrderProduct() {
     if (locked) return;
-    final name = customNameCtrl.text.trim();
-    final description = customDescriptionCtrl.text.trim();
+    final name = _capitalizar(customNameCtrl.text);
+    final description = _capitalizar(customDescriptionCtrl.text);
     if (name.isEmpty) {
       showError('Ingresa el nombre del producto.');
       return;
@@ -1345,7 +1368,7 @@ String? paymentMethodName(String? id) {
   }
 
   Map<String, dynamic>? collectOrderData() {
-    final name = nameCtrl.text.trim();
+    final name = _capitalizar(nameCtrl.text);
     if (name.isEmpty) {
       showError('Ingresa el nombre del cliente.');
       return null;
@@ -1456,7 +1479,7 @@ String? paymentMethodName(String? id) {
       'delivery_date': Timestamp.fromDate(
         DateTime(d.year, d.month, d.day),
       ),
-      'observations_order': obsCtrl.text.trim(),
+      'observations_order': _capitalizar(obsCtrl.text),
       'products': lines,
       'total_order': total,
       'paid_amount': paid,
@@ -1534,7 +1557,11 @@ String? paymentMethodName(String? id) {
           maxLines: maxLines,
           textCapitalization: capitalization,
           keyboardType: keyboardType,
-          inputFormatters: inputFormatters,
+          inputFormatters: [
+            if (capitalization != TextCapitalization.none)
+              const _FirstUpperFormatter(),
+            ...?inputFormatters,
+          ],
           onChanged: (_) => clearMessages(),
           style: const TextStyle(
             fontSize: 15,
@@ -2824,7 +2851,7 @@ Widget productsSection() {
       icon: Icons.receipt_long_outlined,
       title: 'Confirmar registro',
       before: '¿Estás seguro de que deseas registrar el pedido de ',
-      name: nameCtrl.text.trim(),
+      name: _capitalizar(nameCtrl.text),
     );
     if (!confirmed || !mounted) return;
     _messageTimer?.cancel();

@@ -51,9 +51,8 @@ class CashClosureModel {
       expectedCash: _number(data['expected_cash']),
       recordedCash: _number(data['recorded_cash']),
       difference: _number(data['difference']),
-      idBranch: data['id_branch']?.toString() ?? '',
-      idUsers:
-          (data['id_users'] ?? data['id_user'])?.toString() ?? '',
+      idBranch: _id(data['id_branch'] ?? data['id_branches']),
+      idUsers: _id(data['id_users'] ?? data['id_user']),
       statusClosing: data['status_closing'] == true,
       saleCount: _integer(data['sale_count']),
       configuredInitialCash: data['configured_initial_cash'] == null
@@ -84,6 +83,15 @@ class CashClosureModel {
       'initial_cash_comment': initialCashComment,
       'closing_comment': closingComment,
     };
+  }
+
+  static String _id(dynamic value) {
+    if (value is DocumentReference) return value.id;
+    if (value is Map) {
+      return (value['id'] ?? value['id_branches'] ?? value['branch_id'] ?? '')
+          .toString().trim();
+    }
+    return value?.toString().trim() ?? '';
   }
 
   static DateTime? _date(dynamic value) {

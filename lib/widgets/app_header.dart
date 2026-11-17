@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
-import '../screens/users/user_detail_screen.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../screens/auth/login_screen.dart';
+import '../screens/users/profile_screen.dart';
 import '../screens/cash_closures/cash_register_history_screen.dart';
 import '../screens/cash_closures/close_cash_register_screen.dart';
 import '../screens/products/product_screen.dart';
+import '../screens/sales/sale_screen.dart';
 
 const Color kGreen = Color.fromARGB(255, 99, 183, 196);
 const Color kBlueUser = Color.fromARGB(255, 99, 183, 196);
@@ -88,6 +91,7 @@ class AppHeader extends StatelessWidget implements PreferredSizeWidget {
                 icon: const Icon(
                   Icons.menu,
                   size: 36,
+                  color: kGreen,
                 ),
                 onPressed: () =>
                     Scaffold.of(ctx).openDrawer(),
@@ -216,6 +220,15 @@ class _NavButton extends StatelessWidget {
         );
         return;
       }
+       if (item.route == '/ventas') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const SaveScreen(),
+            ),
+          );
+          return;
+        }
         if (!selected) {
           Navigator.pushReplacementNamed(
             context,
@@ -223,6 +236,7 @@ class _NavButton extends StatelessWidget {
           );
         }
       },
+      
       style: TextButton.styleFrom(
         padding: const EdgeInsets.symmetric(
           horizontal: 18,
@@ -242,47 +256,71 @@ class _NavButton extends StatelessWidget {
     );
   }
 }
-class _UserMenu extends StatelessWidget {
-  final String userName;
-  final bool compact;
-  const _UserMenu({
-    required this.userName,
-    required this.compact,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return PopupMenuButton<String>(
-      tooltip: '',
-      offset: const Offset(0, 8),
-      position: PopupMenuPosition.under,
-      elevation: 8,
-      color: Colors.white,
-      onSelected: (value) {
-        if (value == 'profile') {
-          final user = Session.user;
-          if (user == null) return;
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => UserDetailScreen(
-                userId: user.idUser,
-                isOwnProfile: true,
-              ),
-            ),
+  class _UserMenu extends StatelessWidget {
+      final String userName;
+      final bool compact;
+      const _UserMenu({
+        required this.userName,
+        required this.compact,
+      });
+        @override
+        Widget build(BuildContext context) {
+          return PopupMenuButton<String>(
+            tooltip: '',
+            offset: const Offset(0, 8),
+            position: PopupMenuPosition.under,
+            elevation: 8,
+            color: Colors.white,
+            onSelected: (value) async {
+           if (value == 'profile') {
+           showDialog<void>(
+            context: context,
+            barrierColor: Colors.black54,
+            builder: (ctx) {
+              final size = MediaQuery.of(ctx).size;
+              return Dialog(
+                backgroundColor: Colors.white,
+                surfaceTintColor: Colors.transparent,
+                insetPadding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: SizedBox(
+                  width: size.width > 948 ? 900 : size.width - 32,
+                  height: size.height * 0.88,
+                  child: const ProfileScreen(),
+                ),
+              );
+            },
           );
+          return;
         }
-      if (value == 'logout') {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => const CloseCashRegisterScreen(
-                initialCash: 0,
-                totalSales: 0,
-                cashSales: 0,
+        if (value == 'logout') {
+          final rol = Session.user?.roleUser.toLowerCase().trim();
+          if (rol == 'administrador' || rol == 'supervisor') {
+            await FirebaseAuth.instance.signOut();
+            Session.user = null;
+            if (!context.mounted) return;
+            Navigator.of(context).pushAndRemoveUntil(
+              MaterialPageRoute(
+                builder: (_) => const LoginScreen(),
               ),
-            ),
-          );
+              (route) => false,
+            );
+          } else {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const CloseCashRegisterScreen(
+                  initialCash: 0,
+                  totalSales: 0,
+                  cashSales: 0,
+                ),
+              ),
+            );
+          }
         }
       },
       itemBuilder: (_) => [
@@ -336,7 +374,7 @@ class _UserMenu extends StatelessWidget {
         decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.10),
           border: Border.all(
-            color: Colors.white,
+            color: kGreen,
             width: 1.2,
           ),
           borderRadius: BorderRadius.circular(22),
@@ -363,7 +401,7 @@ class _UserMenu extends StatelessWidget {
           const SizedBox(width: 3),
           Icon(
             Icons.keyboard_arrow_down,
-            color: Colors.white,
+            color: kGreen,
             size: compact ? 17 : 20,
           ),
         ],
@@ -501,6 +539,15 @@ class _DrawerItem extends StatelessWidget {
     );
     return;
   }
+ if (item.route == '/ventas') {
+  Navigator.pushReplacement(
+    context,
+    MaterialPageRoute(
+      builder: (_) => const SaveScreen(),
+    ),
+  );
+  return;
+}
   Navigator.pushReplacementNamed(
     context,
     item.route,

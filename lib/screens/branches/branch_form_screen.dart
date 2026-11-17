@@ -14,6 +14,29 @@ const Color _teal = Color(0xFF63B7C4);
 const Color _red = Color(0xFFF4512A);
 const Color _cancel = Color(0xFFFF5722);
 
+class _FirstUpperFormatter extends TextInputFormatter {
+  const _FirstUpperFormatter();
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text;
+    final i = text.indexOf(RegExp(r'\S'));
+    if (i < 0) return newValue;
+    final first = text[i].toUpperCase();
+    if (first == text[i] || first.length != 1) return newValue;
+    return newValue.copyWith(
+      text: text.substring(0, i) + first + text.substring(i + 1),
+    );
+  }
+}
+
+String _capitalizar(String texto) {
+  final t = texto.trim();
+  if (t.isEmpty) return t;
+  return t[0].toUpperCase() + t.substring(1);
+}
 class BranchFormScreen extends StatefulWidget {
   const BranchFormScreen({super.key});
 
@@ -207,8 +230,8 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
 
   Future<void> _saveBranch() async {
     if (_saving || _registrado) return;
-    final String name = _nameController.text.trim();
-    final String address = _addressController.text.trim();
+    final String name = _capitalizar(_nameController.text);
+    final String address = _capitalizar(_addressController.text);
     final String phone = _phoneController.text.trim();
     if (name.isEmpty) {
       _showError('Ingresa el nombre de la sucursal.');
@@ -414,7 +437,11 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
           enabled: !_saving,
           textCapitalization: capitalization,
           keyboardType: keyboardType,
-          inputFormatters: inputFormatters,
+          inputFormatters: [
+          if (capitalization != TextCapitalization.none)
+              const _FirstUpperFormatter(),
+            ...?inputFormatters,
+          ],
           onChanged: (_) => _clearError(),
           style: const TextStyle(
             fontSize: 15,

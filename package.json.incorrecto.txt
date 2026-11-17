@@ -1,0 +1,186 @@
+'use strict';
+const {onCall, HttpsError} = require('firebase-functions/v2/https');
+const admin = require('firebase-admin');
+const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
+admin.initializeApp();
+const db = admin.firestore();
+const auth = admin.auth();
+const REGION = 'us-central1';
+// CAMBIAR EN AMBOS LADOS SI SE CAMBIA: lib/services/auth_service.dart.
+// Identificador técnico; no es un correo para recibir mensajes.
+const AUTH_EMAIL_DOMAIN = 'login.example.com';
+const opts = {region: REGION, enforceAppCheck: true};
+const clean = (v) => String(v ?? '').trim();
+const username = (v) => clean(v).toLowerCase();
+const internalEmail = (u) =>
+  `u-${crypto.createHash('sha256').update(u).digest('hex')}@${AUTH_EMAIL_DOMAIN}`;
+const validUsername = (u) => /^[a-z0-9._-]{3,50}$/.test(u);
+const validPassword = (p) => typeof p === 'string' && p.length >= 8 &&
+  /[A-Za-z]/.test(p) && /[0-9]/.test(p) && /[^A-Za-z0-9\s]/.test(p) && !/\s/.test(p);
+const fail = (code, message) => {throw new HttpsError(code, message);};
+const queryUsername = async (u) => db.collection('users').where('userName', '==', u).limit(2).get();
+
+async function actor(request) {
+  if (!request.auth?.uid) fail('unauthenticated', 'Inicia sesión.');
+  const q = await db.collection('users').where('authUid', '==', request.auth.uid)
+    .where('status', '==', true).limit(2).get();
+  if (q.size !== 1) fail('permission-denied', 'Cuenta no autorizada.');
+  return {id: q.docs[0].id, ...q.docs[0].data()};
+}
+function canManage(actorUser, target) {
+  const role = clean(actorUser.role).toLowerCase();
+  if (role === 'administrador') return true;
+  if (role !== 'supervisor') return false;
+  if (clean(target.role).toLowerCase() === 'administrador') return false;
+  const actorBranches = new Set((actorUser.id_branches || []).map(r => r.id));
+  return (target.id_branches || []).every(r => actorBranches.has(r.id));
+}
+function assertBranches(role, ids) {
+  if (!Array.isArray(ids) || !ids.every(x => typeof x === 'string')) fail('invalid-argument', 'Sucursales inválidas.');
+  if (role === 'Empleado' && ids.length !== 1) fail('invalid-argument', 'Empleado requiere una sucursal.');
+  if (role === 'Supervisor' && ids.length < 1) fail('invalid-argument', 'Supervisor requiere sucursales.');
+}
+
+// Registro: únicamente administrador autenticado. No altera su sesión.
+exports.createPosUser = onCall(opts, async request => {
+  const me = await actor(request);
+  if (clean(me.role).toLowerCase() !== 'administrador') fail('permission-denied', 'Solo el administrador registra usuarios.');
+  const d = request.data || {};
+  const u = username(d.userName), password = d.password;
+  const role = clean(d.role), ids = d.branchIds || [];
+  if (!validUsername(u) || !validPassword(password) ||
+      !['Administrador','Supervisor','Empleado'].includes(role) ||
+      !clean(d.name) || !clean(d.lastName)) fail('invalid-argument', 'Datos inválidos.');
+  assertBranches(role, ids);
+  if (!(await queryUsername(u)).empty) fail('already-exists', 'Ese usuario ya existe.');
+  const reservation = db.collection('pos_usernames').doc(u);
+  try {
+    await reservation.create({createdAt: admin.firestore.FieldValue.serverTimestamp()});
+  } catch (e) { fail('already-exists', 'Ese usuario ya existe.'); }
+  let newAuth = null;
+  try {
+    newAuth = await auth.createUser({email: internalEmail(u), password, emailVerified: false});
+    await db.collection('users').doc(newAuth.uid).set({
+      name: clean(d.name), lastName: clean(d.lastName), userName: u,
+      role, status: true, phone_number: '', authUid: newAuth.uid,
+      id_branches: ids.map(id => db.collection('branches').doc(id)),
+    });
+    return {idUser: newAuth.uid};
+  } catch (e) {
+    if (newAuth) await auth.deleteUser(newAuth.uid).catch(() => {});
+    await reservation.delete().catch(() => {});
+    throw new HttpsError('internal', 'No se pudo registrar el usuario.');
+  }
+});
+
+// Limitación básica de intentos de migración. Activar App Check y monitoreo adicional.
+async function throttle(u) {
+  const ref = db.collection('auth_migration_attempts').doc(crypto.createHash('sha256').update(u).digest('hex'));
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    const now = Date.now();
+    const previous = snap.data() || {};
+    const fresh = !previous.since || now - previous.since > 15 * 60 * 1000;
+    const count = fresh ? 1 : (previous.count || 0) + 1;
+    if (count > 5) fail('resource-exhausted', 'Demasiados intentos. Intenta más tarde.');
+    tx.set(ref, {since: fresh ? now : previous.since, count});
+  });
+}
+
+// Se ejecuta al primer login de cada cuenta antigua, con su contraseña real.
+exports.migrateLegacyUser = onCall(opts, async request => {
+  const u = username(request.data?.userName), p = request.data?.password;
+  if (!validUsername(u) || typeof p !== 'string') fail('invalid-argument', 'Credenciales inválidas.');
+  await throttle(u);
+  const q = await queryUsername(u);
+  if (q.size !== 1) fail('unauthenticated', 'Credenciales inválidas.');
+  const doc = q.docs[0], d = doc.data();
+  if (d.status !== true || !d.passwordHash || !bcrypt.compareSync(p, d.passwordHash)) {
+    fail('unauthenticated', 'Credenciales inválidas.');
+  }
+  if (d.authUid) fail('failed-precondition', 'La cuenta ya fue migrada.');
+  const email = internalEmail(u);
+  let created = false;
+  let uid;
+  try {
+    const newUser = await auth.createUser({email, password: p});
+    uid = newUser.uid;
+    created = true;
+    // Eliminar hash solo después de que Authentication haya creado la cuenta.
+    await doc.ref.update({authUid: uid, passwordHash: admin.firestore.FieldValue.delete()});
+    await db.collection('pos_usernames').doc(u).set({uid}, {merge: true}).catch(() => {});
+    return {migrated: true};
+  } catch (e) {
+    if (created && uid) await auth.deleteUser(uid).catch(() => {});
+    throw new HttpsError('internal', 'No se pudo migrar la cuenta.');
+  }
+});
+
+exports.updatePosUser = onCall(opts, async request => {
+  const me = await actor(request);
+  const id = clean(request.data?.idUser);
+  const ref = db.collection('users').doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) fail('not-found', 'Usuario inexistente.');
+  const target = snap.data();
+  const own = me.id === id;
+  const manager = canManage(me, target);
+  if (!own && !manager) fail('permission-denied', 'Sin permiso.');
+  const changes = request.data?.changes || {};
+  const allowed = ['name','lastName','userName','role','branchIds'];
+  if (Object.keys(changes).some(k => !allowed.includes(k))) fail('invalid-argument', 'Campo no permitido.');
+  if (!manager && ('role' in changes || 'branchIds' in changes)) fail('permission-denied', 'Sin permiso para cambiar roles.');
+  const nextRole = changes.role ?? target.role;
+  if (manager && clean(me.role).toLowerCase() !== 'administrador' &&
+      clean(nextRole).toLowerCase() === 'administrador') fail('permission-denied', 'Rol no autorizado.');
+  const nextBranches = changes.branchIds ?? (target.id_branches || []).map(r => r.id);
+  assertBranches(nextRole, nextBranches);
+  if (manager && clean(me.role).toLowerCase() === 'supervisor') {
+    const allowedBranches = new Set((me.id_branches || []).map(r => r.id));
+    if (nextBranches.some(x => !allowedBranches.has(x))) fail('permission-denied', 'Sucursal no autorizada.');
+  }
+  const patch = {};
+  for (const k of ['name','lastName']) if (k in changes) {
+    if (!clean(changes[k])) fail('invalid-argument', 'Nombre obligatorio.');
+    patch[k] = clean(changes[k]);
+  }
+  if ('role' in changes) patch.role = nextRole;
+  if ('branchIds' in changes) patch.id_branches = nextBranches.map(x => db.collection('branches').doc(x));
+  const newName = 'userName' in changes ? username(changes.userName) : target.userName;
+  if (!validUsername(newName)) fail('invalid-argument', 'Usuario inválido.');
+  if (newName !== target.userName) {
+    const other = await queryUsername(newName);
+    if (other.docs.some(d => d.id !== id)) fail('already-exists', 'Ese usuario ya existe.');
+    try { await db.collection('pos_usernames').doc(newName).create({uid: target.authUid}); }
+    catch (_) { fail('already-exists', 'Ese usuario ya existe.'); }
+    try {
+      await auth.updateUser(target.authUid, {email: internalEmail(newName)});
+      patch.userName = newName;
+    } catch (e) {
+      await db.collection('pos_usernames').doc(newName).delete().catch(() => {});
+      fail('internal', 'No se pudo actualizar el nombre de usuario.');
+    }
+  }
+  const newPassword = request.data?.newPassword;
+  if (newPassword != null) {
+    if (!validPassword(newPassword)) fail('invalid-argument', 'Contraseña inválida.');
+    // Cambio propio: exigir autenticación reciente en el cliente; aquí solo gestores.
+    if (own || clean(me.role).toLowerCase() !== 'administrador') fail('permission-denied', 'Solo el administrador puede cambiar contraseñas ajenas.');
+    await auth.updateUser(target.authUid, {password: newPassword});
+  }
+  if (Object.keys(patch).length) await ref.update(patch);
+  return {ok: true};
+});
+
+exports.setPosUserStatus = onCall(opts, async request => {
+  const me = await actor(request);
+  const id = clean(request.data?.idUser), status = request.data?.status;
+  if (typeof status !== 'boolean') fail('invalid-argument', 'Estado inválido.');
+  const ref = db.collection('users').doc(id), snap = await ref.get();
+  if (!snap.exists) fail('not-found', 'Usuario inexistente.');
+  if (id === me.id || !canManage(me, snap.data())) fail('permission-denied', 'Sin permiso.');
+  await ref.update({status});
+  if (!status && snap.data().authUid) await auth.revokeRefreshTokens(snap.data().authUid);
+  return {ok: true};
+});

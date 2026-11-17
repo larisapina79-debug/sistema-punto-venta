@@ -25,8 +25,10 @@ class ProductScreen extends StatefulWidget {
   const ProductScreen({
     super.key,
     this.initialBranchId,
+    this.initialStockFilter,
   });
   final String? initialBranchId;
+  final String? initialStockFilter;
   @override
   State<ProductScreen> createState() => _ProductScreenState();
 }
@@ -58,7 +60,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
   String? _filter;
   String? _categoryFilter;
   String? _saleTypeFilter;
-
   Map<String, String> _categorias = {};
   Set<String> _branchCategoryIds = {};
   String get _role =>
@@ -67,7 +68,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
   bool get _isSupervisor => _role == 'supervisor';
   bool get _isEmployee => _role == 'empleado';
   bool get _canManageCatalog => _isAdmin || _isSupervisor;
-
  Set<String> get _assignedBranchIds {
   final branches = Session.user?.idBranches ?? [];
 
@@ -76,7 +76,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
       .where((id) => id.isNotEmpty)
       .toSet();
 }
-
   bool _canAccessBranch(String branchId) {
   if (_isAdmin) return true;
   return _assignedBranchIds.contains(branchId);
@@ -85,6 +84,9 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
   @override
  void initState() {
   super.initState();
+  if (widget.initialStockFilter == 'por_agotarse') {
+  _filter = 'por_agotarse';
+}
   if (widget.initialBranchId != null &&
     widget.initialBranchId!.isNotEmpty) {
     _branchFilter = widget.initialBranchId;
@@ -135,7 +137,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
       },
       onError: (e) => debugPrint('Error al cargar sucursales: $e'),
     );
-
     _catSub = _db.collection('categories').snapshots().listen(
       (snapshot) {
         if (!mounted) return;
@@ -161,14 +162,11 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
     _searchCtrl.dispose();
     super.dispose();
   }
-
   String _text(dynamic value) => value?.toString().trim() ?? '';
-
   String _capitalize(String value) {
     if (value.isEmpty) return value;
     return value[0].toUpperCase() + value.substring(1);
   }
-
   String _categoryName(Map<String, dynamic> data) {
     final id = _text(data['id_categories']);
     final name = _categorias[id];
@@ -177,7 +175,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
     }
     return name;
   }
-
   String? get _effectiveCategoryFilter {
     final filter = _categoryFilter;
     if (filter == null) return null;
@@ -186,21 +183,17 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
     }
     return null;
   }
-
   String _productName(Map<String, dynamic> data) {
     final name = _text(data['name_product']);
     return name.isEmpty ? 'Producto sin nombre' : name;
   }
-
   bool _isActive(Map<String, dynamic> data) {
     return data['status_product'] == true;
   }
-
   double _priceValue(dynamic value) {
     if (value is num) return value.toDouble();
     return double.tryParse(_text(value).replaceAll(',', '')) ?? 0;
   }
-
   String _formatNumber(dynamic value) {
   final number = _priceValue(value);
   return NumberFormat('#,##0.00', 'en_US').format(number);
@@ -218,12 +211,10 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
       _text(data['typeProduct']),
     ].any((value) => value.toLowerCase().contains(_search));
   }
-
   String _referenceId(dynamic value) {
     if (value is DocumentReference) return value.id;
     return value?.toString().trim() ?? '';
   }
-
   String _inventoryProductId(Map<String, dynamic> data) {
     for (final key in [
       'id_product',
@@ -238,7 +229,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
     }
     return '';
   }
-
   String _inventoryBranchId(Map<String, dynamic> data) {
     for (final key in [
       'id_branch',
@@ -253,7 +243,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
     }
     return '';
   }
-
   bool _inventoryMatchesBranch(Map<String, dynamic> item) {
   final branchId = _inventoryBranchId(item);
   if (_isSupervisor || _isEmployee) {
@@ -265,7 +254,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
   }
   return true;
 }
-
   bool _productBelongsToBranch(String productId) {
     if (_branchFilter == null && !_isSupervisor && !_isEmployee) {
       return true;
@@ -277,10 +265,8 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
           _inventoryProductId(item) == productId,
     );
   }
-
   int _stockForProduct(String productId) {
     var total = 0;
-
     for (final item in _inventoryRows) {
       if (item['inventory_status'] != true ||
           !_inventoryMatchesBranch(item)) {
@@ -316,7 +302,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
     }
     return '';
   }
-
   String _saleTypeName(Map<String, dynamic> data) {
     for (final key in [
       'name_type',
@@ -483,7 +468,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
       );
       return;
     }
-
     try {
       final reference = _db.collection('branches').doc(branchId);
       await reference.set(
@@ -505,95 +489,260 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
     }
   }
 
+  
   Future<void> _openBranchMenu() async {
-    if (_isEmployee) return;
-    final box =
-        _branchKey.currentContext?.findRenderObject() as RenderBox?;
-    final overlay =
-        Overlay.of(context).context.findRenderObject() as RenderBox?;
-    if (box == null || overlay == null) return;
-    final topLeft = box.localToGlobal(
-      Offset.zero,
-      ancestor: overlay,
-    );
-    final position = RelativeRect.fromRect(
-      Rect.fromLTWH(
-        topLeft.dx,
-        topLeft.dy + box.size.height + 6,
-        box.size.width,
-        0,
-      ),
-      Offset.zero & overlay.size,
-    );
-    final selected = await showMenu<String>(
-      context: context,
-      position: position,
-      color: Colors.white,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: _accent, width: 1.2),
-      ),
-      constraints: BoxConstraints(
-        minWidth: box.size.width,
-        maxWidth: 300,
-      ),
-      items: [
-        PopupMenuItem<String>(
-          value: '',
-          height: 44,
-          child: Row(
-            children: [
-              const Expanded(
-                child: Text('Todas las sucursales'),
+  if (_isEmployee) return;
+  final box =
+      _branchKey.currentContext?.findRenderObject() as RenderBox?;
+  if (box == null) return;
+  final overlay = Overlay.of(context);
+  final overlayBox =
+      overlay.context.findRenderObject() as RenderBox?;
+  if (overlayBox == null) return;
+  final position = box.localToGlobal(
+    Offset.zero,
+    ancestor: overlayBox,
+  );
+  final screenSize = overlayBox.size;
+  final menuWidth = box.size.width.clamp(
+    0.0,
+    screenSize.width - 16,
+  ).toDouble();
+  final left = position.dx.clamp(
+    8.0,
+    screenSize.width - menuWidth - 8,
+  ).toDouble();
+  final top = position.dy + box.size.height + 6;
+  final availableBelow = screenSize.height - top - 8;
+  final menuHeight = availableBelow.clamp(0.0, 350.0).toDouble();
+  final searchCtrl = TextEditingController();
+  final focusNode = FocusNode();
+  final selectedCompleter = Completer<String?>();
+
+  OverlayEntry? entry;
+  String query = '';
+
+  void closeMenu([String? value]) {
+    entry?.remove();
+    entry?.dispose();
+    entry = null;
+    if (!selectedCompleter.isCompleted) {
+      selectedCompleter.complete(value);
+    }
+  }
+  entry = OverlayEntry(
+    builder: (overlayContext) {
+      return StatefulBuilder(
+        builder: (menuContext, setMenuState) {
+          final filtered = _branches.where((branch) {
+            final name = _text(branch['branch_name']);
+            return name.toLowerCase().contains(query);
+          }).toList();
+
+          Widget option(String id, String name, bool selected) {
+            return InkWell(
+              onTap: () => closeMenu(id),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 29,
+                      height: 29,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: selected ? _accent : Colors.white,
+                        border: selected
+                            ? null
+                            : Border.all(
+                                color: const Color(0xFFDADADA),
+                                width: 2.5,
+                              ),
+                      ),
+                      child: selected
+                          ? const Icon(
+                              Icons.check_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _textDark,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              if (_branchFilter == null)
-                const Icon(Icons.check_rounded, color: _accent),
-            ],
-          ),
-        ),
-        ..._branches.map((branch) {
-          final id = _text(branch['id']);
-          final name = _text(branch['branch_name']).isEmpty
-              ? 'Sucursal sin nombre'
-              : _text(branch['branch_name']);
-          return PopupMenuItem<String>(
-            value: id,
-            height: 44,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    name,
-                  maxLines: MediaQuery.sizeOf(context).width < 600 ? 2 : 1,
-                  softWrap: true,
-                  overflow: TextOverflow.ellipsis,
+            );
+          }
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () => closeMenu(),
+                ),
+              ),
+              Positioned(
+                left: left,
+                top: top,
+                width: menuWidth,
+                child: Material(
+                  color: Colors.white,
+                  elevation: 7,
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    constraints: BoxConstraints(
+                      maxHeight: menuHeight,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: _accent,
+                        width: 1.2,
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [               
+                          Padding(
+                            padding: const EdgeInsets.all(11),
+                            child: TextField(
+                              controller: searchCtrl,
+                              focusNode: focusNode,
+                              cursorColor: _accent,
+                              onChanged: (value) {
+                                setMenuState(() {
+                                  query = value.trim().toLowerCase();
+                                });
+                              },
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: _textDark,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Buscar...',
+                                hintStyle: const TextStyle(
+                                  color: _muted,
+                                  fontSize: 14,
+                                ),
+                                prefixIcon: const Icon(
+                                  Icons.search,
+                                  color: _accent,
+                                  size: 21,
+                                ),
+                                filled: true,
+                                fillColor: Colors.white,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  vertical: 13,
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFFDADADA),
+                                    width: 1.2,
+                                  ),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(
+                                    color: _accent,
+                                    width: 1.6,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        Flexible(
+                          child: ListView(
+                            shrinkWrap: true,
+                            padding: const EdgeInsets.only(
+                              bottom: 8,
+                            ),
+                            children: [
+                              if ('Sucursales'
+                                  .contains(query))
+                                option(
+                                  '',
+                                  'Todas',
+                                  _branchFilter == null,
+                                ),
+                              ...filtered.map((branch) {
+                                final id = _text(branch['id']);
+                                final name =
+                                    _text(branch['branch_name']);
+                                return option(
+                                  id,
+                                  name.isEmpty
+                                      ? 'Sucursal sin nombre'
+                                      : name,
+                                  _branchFilter == id,
+                                );
+                              }),
+                              if (filtered.isEmpty &&
+                                  !'Sucursales'
+                                      .contains(query))
+                                const Padding(
+                                  padding: EdgeInsets.all(16),
+                                  child: Text(
+                                    'Sin resultados',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: _muted,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                if (_branchFilter == id)
-                  const Icon(Icons.check_rounded, color: _accent),
-              ],
-            ),
+              ),
+            ],
           );
-        }),
-      ],
-    );
-    if (selected == null || !mounted || _isEmployee) return;
-    final selectedBranch = selected.isEmpty ? null : selected;
-    if (selectedBranch != null && !_canAccessBranch(selectedBranch)) {
-      return;
-    }
-    setState(() {
-      _branchFilter = selectedBranch;
-      _showOnlySelectedBranchProducts = selectedBranch != null;
-      _categoryFilter = null;
-      _saleTypeFilter = null;
-      _disabledCategories = {};
-      _disabledSaleTypes = {};
-      _page = 0;
-    });
-    _watchCatalogSettings();
+        },
+      );
+    },
+  );
+  overlay.insert(entry!);
+  final selected = await selectedCompleter.future;
+  searchCtrl.dispose();
+  focusNode.dispose();
+  if (selected == null || !mounted || _isEmployee) return;
+  final selectedBranch = selected.isEmpty ? null : selected;
+  if (selectedBranch != null &&
+      !_canAccessBranch(selectedBranch)) {
+    return;
   }
+  setState(() {
+    _branchFilter = selectedBranch;
+    _showOnlySelectedBranchProducts = selectedBranch != null;
+    _categoryFilter = null;
+    _saleTypeFilter = null;
+    _disabledCategories = {};
+    _disabledSaleTypes = {};
+    _page = 0;
+  });
+  _watchCatalogSettings();
+}
+
 
   Widget _branchFilterField() {
     Map<String, dynamic>? selected;
@@ -604,7 +753,7 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
       }
     }
     final name = selected == null
-        ? 'Todas las sucursales'
+        ? 'Sucursales'
         : _text(selected['branch_name']);
     return _filterButton(
       key: _branchKey,
@@ -859,29 +1008,30 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
       ),
     );
   }
-  Widget _circuloSeleccion(bool selected) {
-    return Container(
-      width: 21,
-      height: 21,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: selected ? _accent : Colors.white,
-        border: selected
-            ? null
-            : Border.all(
-                color: const Color(0xFFBDBDBD),
-                width: 2.5,
-              ),
-      ),
-      child: selected
-          ? const Icon(
-              Icons.check_rounded,
-              size: 16,
-              color: Colors.white,
-            )
-          : null,
-    );
-  }
+  
+Widget _circuloSeleccion(bool selected) {
+  return Container(
+    width: 29,
+    height: 29,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: selected ? _accent : Colors.white,
+      border: selected
+          ? null
+          : Border.all(
+              color: const Color(0xFFDADADA),
+              width: 2.5,
+            ),
+    ),
+    child: selected
+        ? const Icon(
+            Icons.check_rounded,
+            color: Colors.white,
+            size: 20,
+          )
+        : null,
+  );
+}
   Widget _catalogActivationControl({
     required bool active,
     required ValueChanged<bool> onChanged,
@@ -946,95 +1096,89 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
     );
   }
 
-  Future<void> _openCategoryMenu(
-    Map<String, int> counts,
-  ) async {
-    final box =
-        _categoryKey.currentContext?.findRenderObject() as RenderBox?;
-    final overlay =
-        Overlay.of(context).context.findRenderObject() as RenderBox?;
-    if (box == null || overlay == null) return;
-    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
-    final position = RelativeRect.fromRect(
-      Rect.fromLTWH(
-        topLeft.dx,
-        topLeft.dy + box.size.height + 6,
-        box.size.width,
-        0,
-      ),
-      Offset.zero & overlay.size,
-    );
-    final entries = _categorias.entries.where((entry) {
-      if (_isEmployee) {
-        return _branchCategoryIds.contains(entry.key) &&
-            !_disabledCategories.contains(entry.key);
-      }
-      return true;
-    }).toList()
-      ..sort(
-        (a, b) => a.value.toLowerCase().compareTo(
-              b.value.toLowerCase(),
-            ),
-      );
-    final selected = await showMenu<String>(
-      context: context,
-      position: position,
-      color: Colors.white,
-      surfaceTintColor: Colors.transparent,
-      elevation: 8,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: _accent, width: 1.2),
-      ),
-      constraints: BoxConstraints(
-        minWidth: box.size.width,
-        maxWidth: 420,
-        maxHeight: 420,
-      ),
-      items: [
-        PopupMenuItem<String>(
-          value: '',
-          height: 44,
-          child: Row(
-            children: [
-              const Expanded(child: Text('Todas las categorías')),
-              if (_effectiveCategoryFilter == null)
-                const Icon(Icons.check_rounded, color: _accent),
-            ],
-          ),
-        ),
-        ...entries.map((entry) {
-          final id = entry.key;
-          final name = entry.value.isEmpty ? 'Sin nombre' : entry.value;
-          final active = !_disabledCategories.contains(id);
-          final selectedCategory = _effectiveCategoryFilter == id;
-          var itemActive = active;
-          return PopupMenuItem<String>(
-            enabled: false,
-            height: 52,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: StatefulBuilder(
-              builder: (itemContext, setItemState) {
-                return Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: !itemActive
-                            ? null
-                            : () => Navigator.of(itemContext).pop(id),
+
+Future<String?> _openSearchableCatalogMenu({
+  required GlobalKey anchorKey,
+  required String allLabel,
+  required String? selectedId,
+  required List<Map<String, String>> options,
+  required bool category,
+}) async {
+  final box = anchorKey.currentContext?.findRenderObject() as RenderBox?;
+  final overlay = Overlay.of(context);
+  final overlayBox = overlay.context.findRenderObject() as RenderBox?;
+  if (box == null || overlayBox == null) return null;
+
+  final origin = box.localToGlobal(
+    Offset.zero,
+    ancestor: overlayBox,
+  );
+  final screen = overlayBox.size;
+  final width = (_branchFilter != null && _canManageCatalog
+          ? 420.0
+          : box.size.width)
+      .clamp(box.size.width, screen.width - 16.0)
+      .toDouble();
+  final left = origin.dx
+      .clamp(8.0, screen.width - width - 8.0)
+      .toDouble();
+  final top = origin.dy + box.size.height + 6;
+  final maxHeight =
+      (screen.height - top - 8).clamp(0.0, 420.0).toDouble();
+  final controller = TextEditingController();
+  final completer = Completer<String?>();
+  OverlayEntry? entry;
+  String query = '';
+  void close([String? id]) {
+    entry?.remove();
+    entry?.dispose();
+    entry = null;
+    if (!completer.isCompleted) completer.complete(id);
+  }
+  entry = OverlayEntry(
+    builder: (overlayContext) => StatefulBuilder(
+      builder: (menuContext, setMenuState) {
+        final visible = options.where((item) =>
+            (item['name'] ?? '')
+                .toLowerCase()
+                .contains(query)).toList();
+        Widget option(
+          String id,
+          String name,
+          bool selected, {
+          bool active = true,
+        }) {
+          final canToggle = _canManageCatalog &&
+              _branchFilter != null &&
+              id.isNotEmpty &&
+              id != '__none__';
+          var enabled = active;
+          return StatefulBuilder(
+            builder: (itemContext, setItemState) {
+              return Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: enabled ? () => close(id) : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 9,
+                        ),
                         child: Row(
                           children: [
-                            _circuloSeleccion(selectedCategory),
-                            const SizedBox(width: 9),
+                            _circuloSeleccion(selected),
+                            const SizedBox(width: 12),
                             Expanded(
                               child: Text(
                                 name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: itemActive ? _textDark : Colors.grey,
                                   fontSize: 14,
+                                  color: enabled
+                                      ? _textDark
+                                      : Colors.grey,
                                 ),
                               ),
                             ),
@@ -1042,53 +1186,198 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
                         ),
                       ),
                     ),
-                  if (_branchFilter != null) ...[
-                      const SizedBox(width: 6),
-                     _canManageCatalog
-                    ? _catalogActivationControl(
-                        active: itemActive,
-                        onChanged: (newValue) {
-                          setItemState(() => itemActive = newValue);
+                  ),
+                  if (canToggle)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _catalogActivationControl(
+                        active: enabled,
+                        onChanged: (value) {
+                          setItemState(() => enabled = value);
                           _toggleCatalogItem(
-                            field: 'disabled_categories',
+                            field: category
+                                ? 'disabled_categories'
+                                : 'disabled_sale_types',
                             id: id,
-                            active: newValue,
+                            active: value,
                           );
                         },
-                      )
-                    : const SizedBox(width: 132),
-                    ],
-                  ],
-                );
-              },
-            ),
+                      ),
+                    ),
+                ],
+              );
+            },
           );
+        }
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () => close(),
+              ),
+            ),
+            Positioned(
+              left: left,
+              top: top,
+              width: width,
+              child: Material(
+                color: Colors.white,
+                elevation: 7,
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  constraints: BoxConstraints(maxHeight: maxHeight),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: _accent,
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(11),
+                        child: TextField(
+                          controller: controller,
+                          cursorColor: _accent,
+                          onChanged: (value) {
+                            setMenuState(() {
+                              query = value.trim().toLowerCase();
+                            });
+                          },
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: _textDark,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'Buscar...',
+                            hintStyle: const TextStyle(
+                              color: _muted,
+                              fontSize: 14,
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.search,
+                              color: _accent,
+                              size: 21,
+                            ),
+                            filled: true,
+                            fillColor: Colors.white,
+                            isDense: true,
+                            contentPadding:
+                                const EdgeInsets.symmetric(vertical: 13),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(
+                                color: Color(0xFFDADADA),
+                                width: 1.2,
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(
+                                color: _accent,
+                                width: 1.6,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Flexible(
+                        child: ListView(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.only(bottom: 8),
+                          children: [
+                            if (allLabel.toLowerCase().contains(query))
+                              option(
+                                '',
+                                allLabel,
+                                selectedId == null,
+                              ),
+                            ...visible.map(
+                              (item) => option(
+                                item['id']!,
+                                item['name']!,
+                                selectedId == item['id'],
+                                active: item['active'] == 'true',
+                              ),
+                            ),
+                            if (visible.isEmpty &&
+                                !allLabel.toLowerCase().contains(query))
+                              const Padding(
+                                padding: EdgeInsets.all(16),
+                                child: Text(
+                                  'Sin resultados',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: _muted,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  overlay.insert(entry!);
+  final result = await completer.future;
+  controller.dispose();
+  return result;
+}
+
+
+Future<void> _openCategoryMenu(
+  Map<String, int> counts,
+) async {
+  final entries = _categorias.entries.where((item) =>
+      !_isEmployee ||
+      (_branchCategoryIds.contains(item.key) &&
+          !_disabledCategories.contains(item.key))).toList()
+    ..sort((a, b) =>
+        a.value.toLowerCase().compareTo(b.value.toLowerCase()));
+  final options = <Map<String, String>>[
+    ...entries.map((item) => {
+          'id': item.key,
+          'name': item.value.isEmpty ? 'Sin nombre' : item.value,
+          'active': (!_disabledCategories.contains(item.key)).toString(),
         }),
-        PopupMenuItem<String>(
-          value: '__none__',
-          height: 44,
-          child: Row(
-            children: [
-              const Expanded(child: Text('Sin categoría')),
-              if (_effectiveCategoryFilter == '__none__')
-                const Icon(Icons.check_rounded, color: _accent),
-            ],
-          ),
-        ),
-      ],
-    );
-    if (selected == null || !mounted) return;
-    setState(() {
-      _categoryFilter = selected.isEmpty ? null : selected;
-      _page = 0;
-    });
-  }
+    {
+      'id': '__none__',
+      'name': 'Sin categoría',
+      'active': 'true',
+    },
+  ];
+
+  final result = await _openSearchableCatalogMenu(
+    anchorKey: _categoryKey,
+    allLabel: 'Todas',
+    selectedId: _effectiveCategoryFilter,
+    options: options,
+    category: true,
+  );
+  if (result == null || !mounted) return;
+  setState(() {
+    _categoryFilter = result.isEmpty ? null : result;
+    _page = 0;
+  });
+}
 
   Widget _categoryFilterField(Map<String, int> counts) {
     final current = _effectiveCategoryFilter ?? '';
     String label;
     if (current.isEmpty) {
-      label = 'Todas las categorías';
+      label = 'Categorías';
     } else if (current == '__none__') {
       label = 'Sin categoría';
     } else {
@@ -1101,134 +1390,34 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
     );
   }
 
-  Future<void> _openSaleTypeMenu() async {
-    final box =
-        _saleTypeKey.currentContext?.findRenderObject() as RenderBox?;
-    final overlay =
-        Overlay.of(context).context.findRenderObject() as RenderBox?;
-    if (box == null || overlay == null) return;
-    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
-    final position = RelativeRect.fromRect(
-      Rect.fromLTWH(
-        topLeft.dx,
-        topLeft.dy + box.size.height + 6,
-        box.size.width,
-        0,
-      ),
-      Offset.zero & overlay.size,
-    );
-    final selected = await showMenu<String>(
-      context: context,
-      position: position,
-      color: Colors.white,
-      surfaceTintColor: Colors.transparent,
-      elevation: 8,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: _accent, width: 1.2),
-      ),
-      constraints: BoxConstraints(
-        minWidth: box.size.width,
-        maxWidth: 420,
-        maxHeight: 420,
-      ),
-      items: [
-        PopupMenuItem<String>(
-          value: '',
-          height: 44,
-          child: Row(
-            children: [
-              const Expanded(child: Text('Todas las formas de venta')),
-              if (_saleTypeFilter == null)
-                const Icon(Icons.check_rounded, color: _accent),
-            ],
-          ),
-        ),
-        if (_saleTypes.isEmpty)
-          const PopupMenuItem<String>(
-            enabled: false,
-            height: 48,
-            child: Center(
-              child: Text(
-                'No se encontraron formas de venta.',
-                style: TextStyle(color: _muted),
-              ),
-            ),
-          ),
-        ..._saleTypes
-            .where((type) {
-              final id = _text(type['_id']);
-              return !_isEmployee || !_disabledSaleTypes.contains(id);
-            })
-            .map((type) {
-          final id = _text(type['_id']);
-          final name = _text(type['_name']);
-          final active = !_disabledSaleTypes.contains(id);
-          final selectedType = _saleTypeFilter == id;
-          var itemActive = active;
-          return PopupMenuItem<String>(
-            enabled: false,
-            height: 52,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: StatefulBuilder(
-              builder: (itemContext, setItemState) {
-                return Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: !itemActive
-                            ? null
-                            : () => Navigator.of(itemContext).pop(id),
-                        child: Row(
-                          children: [
-                           _circuloSeleccion(selectedType),
-                            const SizedBox(width: 9),
-                            Expanded(
-                              child: Text(
-                                name.isEmpty ? id : name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: itemActive ? _textDark : Colors.grey,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (_branchFilter != null) ...[
-                      const SizedBox(width: 6),
-                      _canManageCatalog
-                      ? _catalogActivationControl(
-                          active: itemActive,
-                          onChanged: (newValue) {
-                            setItemState(() => itemActive = newValue);
-                            _toggleCatalogItem(
-                              field: 'disabled_sale_types',
-                              id: id,
-                              active: newValue,
-                            );
-                          },
-                        )
-                      : const SizedBox(width: 132),
-                    ],
-                  ],
-                );
-              },
-            ),
-          );
-        }),
-      ],
-    );
-    if (selected == null || !mounted) return;
-    setState(() {
-      _saleTypeFilter = selected.isEmpty ? null : selected;
-      _page = 0;
-    });
-  }
+ 
+Future<void> _openSaleTypeMenu() async {
+  final options = _saleTypes
+      .where((item) =>
+          !_isEmployee ||
+          !_disabledSaleTypes.contains(_text(item['_id'])))
+      .map((item) {
+    final id = _text(item['_id']);
+    final name = _text(item['_name']);
+    return <String, String>{
+      'id': id,
+      'name': name.isEmpty ? id : name,
+      'active': (!_disabledSaleTypes.contains(id)).toString(),
+    };
+  }).toList();
+  final result = await _openSearchableCatalogMenu(
+    anchorKey: _saleTypeKey,
+    allLabel: 'Todas',
+    selectedId: _saleTypeFilter,
+    options: options,
+    category: false,
+  );
+  if (result == null || !mounted) return;
+  setState(() {
+    _saleTypeFilter = result.isEmpty ? null : result;
+    _page = 0;
+  });
+}
 
   Widget _saleTypeFilterField() {
     var label = 'Formas de venta';
@@ -2113,12 +2302,17 @@ Widget _productCard(
                   if (!_productBelongsToBranch(doc.id)) {
                     return false;
                   }
+                  if (_filter == 'por_agotarse') {
+                  final stock = _stockForProduct(doc.id);
+                  if (!_isActive(doc.data()) || stock <= 0 || stock > 5) {
+                      return false;
+                    }
+                  }
                   if (_filter == 'agotados') {
                   final hasInventory = _inventoryRows.any((item) =>
                       item['inventory_status'] == true &&
                       _inventoryMatchesBranch(item) &&
                       _inventoryProductId(item) == doc.id);
-
                   if (!hasInventory || _stockForProduct(doc.id) > 10) {
                     return false;
                     }

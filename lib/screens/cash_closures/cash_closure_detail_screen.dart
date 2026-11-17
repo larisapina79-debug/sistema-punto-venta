@@ -1,3 +1,4 @@
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../models/cash_closure_model.dart';
@@ -13,6 +14,7 @@ const Color green = Color(0xFF159A75);
 
 class CashClosureDetailScreen extends StatefulWidget {
   final String closureId;
+
   const CashClosureDetailScreen({
     super.key,
     required this.closureId,
@@ -24,11 +26,11 @@ class CashClosureDetailScreen extends StatefulWidget {
 }
 
 class _CashClosureDetailScreenState
-    extends State<CashClosureDetailScreen> { 
+    extends State<CashClosureDetailScreen> {
   final CashClosureService _service = CashClosureService();
   late Future<_DetailData> _future;
 
-@override
+  @override
   void initState() {
     super.initState();
     _future = _load();
@@ -37,6 +39,7 @@ class _CashClosureDetailScreenState
   Future<_DetailData> _load() async {
     final closure =
         await _service.getCashClosureById(widget.closureId);
+
     if (closure == null) {
       throw Exception('No se encontró el cierre seleccionado.');
     }
@@ -58,12 +61,15 @@ class _CashClosureDetailScreenState
 
   Future<_BranchInfo> _loadBranchInfo(String branchId) async {
     final db = FirebaseFirestore.instance;
+
     for (final collectionName in ['branches', 'sucursales']) {
       try {
         final doc =
             await db.collection(collectionName).doc(branchId).get();
+
         if (doc.exists) {
           final data = doc.data() ?? {};
+
           return _BranchInfo(
             name: _firstString(data, [
                   'branch_name',
@@ -91,6 +97,7 @@ class _CashClosureDetailScreenState
         }
       } catch (_) {}
     }
+
     for (final collectionName in ['branches', 'sucursales']) {
       try {
         final query = await db
@@ -98,8 +105,10 @@ class _CashClosureDetailScreenState
             .where('id', isEqualTo: branchId)
             .limit(1)
             .get();
+
         if (query.docs.isNotEmpty) {
           final data = query.docs.first.data();
+
           return _BranchInfo(
             name: _firstString(data, [
                   'branch_name',
@@ -133,296 +142,305 @@ class _CashClosureDetailScreenState
       imageUrl: null,
     );
   }
+
   String? _firstString(
     Map<String, dynamic> data,
     List<String> keys,
   ) {
     for (final key in keys) {
       final value = data[key];
+
       if (value is String && value.trim().isNotEmpty) {
         return value.trim();
       }
     }
+
     return null;
   }
 
   Future<void> _refresh() async {
     final future = _load();
+
     setState(() {
       _future = future;
     });
+
     await future;
   }
 
- 
   String _money(double value) {
     final negative = value < 0;
     final parts = value.abs().toStringAsFixed(2).split('.');
+
     final entero = parts[0].replaceAllMapped(
       RegExp(r'\B(?=(\d{3})+(?!\d))'),
       (match) => ',',
     );
+
     return '${negative ? '-' : ''}\$$entero.${parts[1]}';
   }
 
-  String _date(DateTime? date) {
-    if (date == null) return 'Pendiente';
-    final local = date.toLocal();
-    return '${local.day.toString().padLeft(2, '0')}/'
-        '${local.month.toString().padLeft(2, '0')}/'
-        '${local.year} '
-        '${local.hour.toString().padLeft(2, '0')}:'
-        '${local.minute.toString().padLeft(2, '0')}';
+ String _date(DateTime? date) {
+  if (date == null) return 'Pendiente';
+  final local = date.toLocal();
+  final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+  final minute = local.minute.toString().padLeft(2, '0');
+  final period = local.hour >= 12 ? 'p.m.' : 'a.m.';
+  return '${local.day.toString().padLeft(2, '0')}/'
+      '${local.month.toString().padLeft(2, '0')}/'
+      '${local.year} '
+      '$hour:$minute $period';
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-     backgroundColor: Colors.white,
-      body: FutureBuilder<_DetailData>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(color: primary),
-            );
-          }
-          if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'No se pudo cargar el detalle.',
-                      style: TextStyle(
-                        color: dark,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '${snapshot.error}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: muted),
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: _refresh,
-                      child: const Text('Reintentar'),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-          final data = snapshot.data!;
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              final width = constraints.maxWidth > 850
-                  ? 850.0
-                  : double.infinity;
-              return Center(
-                child: SizedBox(
-                  width: width,
-                  child: RefreshIndicator(
-                    onRefresh: _refresh,
-                    color: primary,
-                    child: ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: () => Navigator.of(context).maybePop(),
-                            style: TextButton.styleFrom(
-                              foregroundColor: primary,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 6,
-                              ),
-                            ),
-                            icon: const Icon(
-                              Icons.arrow_back_rounded,
-                              size: 20,
-                            ),
-                            label: const Text(
-                              'Regresar',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        const Center(
-                          child: Text(
-                            'Resumen de caja',
-                            style: TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF263238),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Consulta los movimientos y el estado de tu caja',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: muted,
-                            fontSize: 14,
-                          ),
-                        ),
-                        const SizedBox(height: 35),
-                        _header(data),
-                        const SizedBox(height: 14),
-                        _initial(data.closure),
-                        const SizedBox(height: 14),
-                        _payments(data),
-                        const SizedBox(height: 14),
-                        _orderPayments(data),
-                        const SizedBox(height: 14),
-                        _closing(data.closure),
-                        const SizedBox(height: 14),
-                        _comments(data.closure),
-                        const SizedBox(height: 20),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          );
-        },
+  // =========================================================
+  // ENCABEZADO
+  // =========================================================
+
+  Widget _generalField(
+    String label,
+    String value, {
+    double fontSize = 14,
+    Color? valueColor,
+  }) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: muted,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          value.isEmpty ? 'No disponible' : value,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: valueColor ?? dark,
+            fontSize: fontSize,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
+  }
+
+ 
+Widget _header(_DetailData data) {
+  final c = data.closure;
+
+  Widget field(
+    String label,
+    String value, {
+    Color? valueColor,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 8,
+        vertical: 12,
+      ),
+      child: _generalField(
+        label,
+        value,
+        fontSize: 14,
+        valueColor: valueColor,
       ),
     );
   }
 
-  Widget _header(_DetailData data) {
-    final c = data.closure;
+  Widget divider() {
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(17),
-        border: Border.all(
-          color: const Color(0xFFE8EDF1),
+      width: 1,
+      height: 48,
+      color: const Color(0xFFE5E7EB),
+    );
+  }
+
+  return LayoutBuilder(
+    builder: (context, constraints) {
+      final isMobile = constraints.maxWidth < 600;
+
+      return Container(
+        width: double.infinity,
+        padding: EdgeInsets.symmetric(
+          horizontal: isMobile ? 10 : 16,
+          vertical: isMobile ? 12 : 22,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withAlpha(8),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: const Color(0xFFE8ECEF),
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(13),
-                child: Container(
-                  width: 64,
-                  height: 64,
-                  color: primary.withAlpha(30),
-                  child: data.branchImageUrl != null
-                      ? Image.network(
-                          data.branchImageUrl!,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => const Center(
-                            child: Icon(
-                              Icons.image_outlined,
-                              color: primary,
-                              size: 32,
-                            ),
-                          ),
-                        )
-                      : const Center(
-                          child: Icon(
-                            Icons.image_outlined,
-                            color: primary,
-                            size: 32,
-                          ),
-                        ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Resumen de caja',
-                      style: TextStyle(
-                        color: dark,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      'Sucursal: ${data.branchName}',
-                      style: const TextStyle(
-                        color: muted,
-                        fontSize: 13,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Apertura: ${_date(c.openingDate)}',
-                      style: const TextStyle(
-                        color: muted,
-                        fontSize: 13,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Cierre: ${_date(c.closingDate)}',
-                      style: const TextStyle(
-                        color: muted,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 4),
-              Column(
+        ),
+        child: isMobile
+            ? Column(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: c.statusClosing
-                          ? green.withAlpha(25)
-                          : Colors.orange.withAlpha(25),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      c.statusClosing ? 'Cerrada' : 'Abierta',
-                      style: TextStyle(
-                        color: c.statusClosing
-                            ? green
-                            : Colors.orange.shade800,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: field(
+                          'Sucursal',
+                          data.branchName,
+                        ),
                       ),
+                      Container(
+                        width: 1,
+                        height: 55,
+                        color: const Color(0xFFE5E7EB),
+                      ),
+                      Expanded(
+                        child: field(
+                          'Apertura',
+                          _date(c.openingDate),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(
+                    height: 1,
+                    color: Color(0xFFE5E7EB),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: field(
+                          'Cierre',
+                          _date(c.closingDate),
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 55,
+                        color: const Color(0xFFE5E7EB),
+                      ),
+                      Expanded(
+                        child: field(
+                          'Estado',
+                          c.statusClosing ? 'Cerrada' : 'Abierta',
+                          valueColor:
+                              c.statusClosing ? green : red,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: field(
+                      'Sucursal',
+                      data.branchName,
+                    ),
+                  ),
+                  divider(),
+                  Expanded(
+                    child: field(
+                      'Apertura',
+                      _date(c.openingDate),
+                    ),
+                  ),
+                  divider(),
+                  Expanded(
+                    child: field(
+                      'Cierre',
+                      _date(c.closingDate),
+                    ),
+                  ),
+                  divider(),
+                  Expanded(
+                    child: field(
+                      'Estado',
+                      c.statusClosing ? 'Cerrada' : 'Abierta',
+                      valueColor:
+                          c.statusClosing ? green : red,
                     ),
                   ),
                 ],
               ),
-            ],
+      );
+    },
+  );
+}
+
+  Widget _twoColumnRow(
+    String leftLabel,
+    String leftValue,
+    String rightLabel,
+    String rightValue, {
+    Color leftColor = dark,
+    Color rightColor = dark,
+    bool prominent = false,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: _columnInfo(
+            leftLabel,
+            leftValue,
+            valueColor: leftColor,
+            prominent: prominent,
           ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _columnInfo(
+            rightLabel,
+            rightValue,
+            valueColor: rightColor,
+            prominent: prominent,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _columnInfo(
+    String label,
+    String value, {
+    Color valueColor = dark,
+    bool prominent = false,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: muted,
+            fontSize: 12,
+            fontWeight: prominent
+                ? FontWeight.w600
+                : FontWeight.w400,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          value,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: valueColor,
+            fontSize: prominent ? 17 : 14,
+            fontWeight: prominent
+                ? FontWeight.w800
+                : FontWeight.w700,
+          ),
+        ),
+      ],
     );
   }
 
@@ -452,21 +470,17 @@ class _CashClosureDetailScreenState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _title('Efectivo inicial'),
-          const SizedBox(height: 18),
-          _row(
+          const SizedBox(height: 20),
+          _twoColumnRow(
             'Importe de apertura',
             _money(c.initialCash),
-            prominent: true,
-            valueColor: initialColor,
+            'Importe configurado',
+            hasConfiguredAmount
+                ? _money(configured)
+                : 'No configurado',
+            leftColor: initialColor,
           ),
-          if (hasConfiguredAmount) ...[
-            const SizedBox(height: 12),
-            _row(
-              'Importe configurado',
-              _money(configured),
-            ),
-          ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 18),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(12),
@@ -513,46 +527,19 @@ class _CashClosureDetailScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _title('Ventas por método de pago'),
-          const SizedBox(height: 18),
+          _title('Desglose de ventas por forma de pago'),
+          const SizedBox(height: 20),
           if (entries.isEmpty)
             const Text(
               'No hay ventas registradas para este cierre.',
               style: TextStyle(color: muted),
             )
           else
-            ...entries.map((entry) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        entry.key,
-                        style: const TextStyle(
-                          color: dark,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      _money(entry.value),
-                      style: const TextStyle(
-                        color: dark,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-          const Divider(height: 24),
-          _row('Número de ventas', '${data.closure.saleCount}'),
-          const SizedBox(height: 10),
-          _row(
+            ..._paymentRows(entries),
+          const Divider(height: 28),
+          _twoColumnRow(
+            'Número de ventas',
+            '${data.closure.saleCount}',
             'Total de ventas',
             _money(data.closure.totalSale),
             prominent: true,
@@ -562,30 +549,53 @@ class _CashClosureDetailScreenState
     );
   }
 
-  Widget _orderPayments(_DetailData data) {
-    final summary = data.orderPayments;
-    final count = (summary['order_count'] as num?)?.toInt() ?? 0;
-    final total =
-        (summary['total_received'] as num?)?.toDouble() ?? 0;
-    final methods = Map<String, double>.from(
-      summary['payment_methods'] as Map? ?? {},
-    );
-    final entries = methods.entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-    return _card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _title('Cobros de pedidos'),
-          const SizedBox(height: 18),
-          Row(
+  List<Widget> _paymentRows(
+    List<MapEntry<String, double>> entries,
+  ) {
+    final rows = <Widget>[];
+    for (var i = 0; i < entries.length; i += 2) {
+      final left = entries[i];
+      final hasRight = i + 1 < entries.length;
+      final right = hasRight ? entries[i + 1] : null;
+      rows.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: _twoColumnRow(
+            left.key,
+            _money(left.value),
+            right?.key ?? '',
+            right != null ? _money(right.value) : '',
+          ),
+        ),
+      );
+    }
+    return rows;
+  }
+
+ 
+Widget _orderPayments(_DetailData data) {
+  final summary = data.orderPayments;
+  final count = (summary['order_count'] as num?)?.toInt() ?? 0;
+  final total = (summary['total_received'] as num?)?.toDouble() ?? 0;
+  final methods = Map<String, double>.from(
+    summary['payment_methods'] as Map? ?? {},
+  );
+  final entries = methods.entries.toList()
+    ..sort((a, b) => a.key.compareTo(b.key));
+  return _card(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _title('Cobros de pedidos'),
+        const SizedBox(height: 18),
+        Row(
           children: [
             const Expanded(
               child: Text(
                 'Pedidos con cobros',
                 style: TextStyle(
                   color: dark,
-                  fontSize: 15,
+                  fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -607,7 +617,25 @@ class _CashClosureDetailScreenState
                       );
                     },
               iconAlignment: IconAlignment.end,
-              icon: const Icon(Icons.chevron_right, size: 20),
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFF63B7C4),
+                disabledForegroundColor: const Color(0xFFB0BEC5),
+                backgroundColor: const Color(0xFFEEF7F9),
+                disabledBackgroundColor: const Color(0xFFF5F5F5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                minimumSize: const Size(0, 38),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24),
+                ),
+              ),
+              icon: const Icon(
+                Icons.chevron_right_rounded,
+                size: 22,
+              ),
               label: Text(
                 '$count',
                 style: const TextStyle(
@@ -618,33 +646,27 @@ class _CashClosureDetailScreenState
             ),
           ],
         ),
-          const SizedBox(height: 16),
-          if (entries.isEmpty)
-            const Text(
-              'No hay cobros de pedidos registrados para esta caja.',
-              style: TextStyle(color: muted),
-            )
-          else
-            ...entries.map((entry) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _row(
-                  entry.key,
-                  _money(entry.value),
-                ),
-              );
-            }),
-          const Divider(height: 28),
-          _row(
-            'Total recibido por pedidos',
-            _money(total),
-            prominent: true,
-            valueColor: green,
-          ),
-        ],
-      ),
-    );
-  }
+        const SizedBox(height: 16),
+        if (entries.isEmpty)
+          const Text(
+            'No hay cobros de pedidos registrados para esta caja.',
+            style: TextStyle(color: muted),
+          )
+        else
+          ..._paymentRows(entries),
+        const Divider(height: 28),
+        _twoColumnRow(
+          'Total recibido por pedidos',
+          _money(total),
+          '',
+          '',
+          leftColor: green,
+          prominent: true,
+        ),
+      ],
+    ),
+  );
+}
 
   Widget _closing(CashClosureModel c) {
     final difference = c.difference;
@@ -660,23 +682,22 @@ class _CashClosureDetailScreenState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _title('Efectivo final'),
-          const SizedBox(height: 18),
-          _row('Efectivo inicial', _money(c.initialCash)),
-          const SizedBox(height: 12),
-          _row('Ventas en efectivo', _money(c.cashSale)),
+          const SizedBox(height: 20),
+          _twoColumnRow(
+            'Efectivo inicial',
+            _money(c.initialCash),
+            'Ventas en efectivo',
+            _money(c.cashSale),
+          ),
           const Divider(height: 28),
-          _row(
+          _twoColumnRow(
             'Efectivo esperado',
             _money(c.expectedCash),
-            prominent: true,
-          ),
-          const SizedBox(height: 12),
-          _row(
             'Efectivo contado',
             _money(c.recordedCash),
             prominent: true,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -709,7 +730,7 @@ class _CashClosureDetailScreenState
                   _money(difference),
                   style: TextStyle(
                     color: color,
-                    fontSize: 18,
+                    fontSize: 17,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -721,58 +742,93 @@ class _CashClosureDetailScreenState
     );
   }
 
-  Widget _comments(CashClosureModel c) {
-    final initial = (c.initialCashComment ?? '').trim();
-    final closing = (c.closingComment ?? '').trim();
-    if (initial.isEmpty && closing.isEmpty) {
-      return const SizedBox.shrink();
-    }
+Widget _comments(CashClosureModel c) {
+  final initial = (c.initialCashComment ?? '').trim();
+  final closing = (c.closingComment ?? '').trim();
+  if (initial.isEmpty && closing.isEmpty) {
+    return const SizedBox.shrink();
+  }
 
-    return _card(
+  Widget commentBox({
+    required String title,
+    required String comment,
+    required IconData icon,
+    required Color color,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: color.withValues(alpha: 0.35),
+          width: 1.2,
+        ),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _title('Comentarios'),
-          if (initial.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            const Text(
-              'Comentario de apertura',
-              style: TextStyle(
-                color: dark,
-                fontWeight: FontWeight.w600,
+          Row(
+            children: [
+              Icon(
+                icon,
+                color: color,
+                size: 21,
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              initial,
-              style: const TextStyle(
-                color: muted,
-                height: 1.5,
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            comment,
+            style: const TextStyle(
+              color: dark,
+              fontSize: 14,
+              height: 1.5,
             ),
-          ],
-          if (closing.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            const Text(
-              'Comentario de cierre',
-              style: TextStyle(
-                color: dark,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              closing,
-              style: const TextStyle(
-                color: muted,
-                height: 1.5,
-              ),
-            ),
-          ],
+          ),
         ],
       ),
     );
   }
+  return _card(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _title('Comentarios'),
+        const SizedBox(height: 18),
+        if (initial.isNotEmpty)
+          commentBox(
+            title: 'Comentario de apertura',
+            comment: initial,
+            icon: Icons.lock_open_outlined,
+            color: primary,
+          ),
+        if (initial.isNotEmpty && closing.isNotEmpty)
+          const SizedBox(height: 14),
+        if (closing.isNotEmpty)
+          commentBox(
+            title: 'Comentario de cierre',
+            comment: closing,
+            icon: Icons.lock_outline,
+            color: red,
+          ),
+      ],
+    ),
+  );
+}
+
 
   Widget _title(String text) {
     return Text(
@@ -782,39 +838,6 @@ class _CashClosureDetailScreenState
         fontWeight: FontWeight.w700,
         fontSize: 17,
       ),
-    );
-  }
-
-  Widget _row(
-    String label,
-    String value, {
-    bool prominent = false,
-    Color valueColor = dark,
-  }) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: prominent ? dark : muted,
-              fontSize: prominent ? 15 : 14,
-              fontWeight:
-                  prominent ? FontWeight.w600 : FontWeight.w400,
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Text(
-          value,
-          style: TextStyle(
-            color: valueColor,
-            fontSize: prominent ? 18 : 15,
-            fontWeight:
-                prominent ? FontWeight.w700 : FontWeight.w600,
-          ),
-        ),
-      ],
     );
   }
 
@@ -839,11 +862,190 @@ class _CashClosureDetailScreenState
       child: child,
     );
   }
-}
 
+  Widget _equalHeightRow(
+    Widget left,
+    Widget right,
+  ) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: left),
+          const SizedBox(width: 14),
+          Expanded(child: right),
+        ],
+      ),
+    );
+  }
+
+  Widget _contentLayout(
+    _DetailData data,
+    double availableWidth,
+  ) {
+    final isWide = availableWidth >= 700;
+    if (!isWide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _initial(data.closure),
+          const SizedBox(height: 14),
+          _closing(data.closure),
+          const SizedBox(height: 14),
+          _payments(data),
+          const SizedBox(height: 14),
+          _orderPayments(data),
+          const SizedBox(height: 14),
+          _comments(data.closure),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _equalHeightRow(
+          _initial(data.closure),
+          _payments(data),
+        ),
+        const SizedBox(height: 14),
+        _equalHeightRow(
+          _closing(data.closure),
+          _orderPayments(data),
+        ),
+        const SizedBox(height: 14),
+        _comments(data.closure),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: FutureBuilder<_DetailData>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState ==
+              ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(
+                color: primary,
+              ),
+            );
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'No se pudo cargar el detalle.',
+                      style: TextStyle(
+                        color: dark,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${snapshot.error}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: muted),
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton(
+                      onPressed: _refresh,
+                      child: const Text('Reintentar'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+          final data = snapshot.data!;
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth > 1100
+                  ? 1100.0
+                  : constraints.maxWidth;
+              return Center(
+                child: SizedBox(
+                  width: width,
+                  child: RefreshIndicator(
+                    onRefresh: _refresh,
+                    color: primary,
+                    child: ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () =>
+                                Navigator.of(context).maybePop(),
+                            style: TextButton.styleFrom(
+                              foregroundColor: primary,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 6,
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.arrow_back_rounded,
+                              size: 20,
+                            ),
+                            label: const Text(
+                              'Regresar',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        const Center(
+                          child: Text(
+                            'Resumen de caja',
+                            style: TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.bold,
+                              color: dark,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Consulta los movimientos y el estado de tu caja',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: muted,
+                            fontSize: 14,
+                          ),
+                        ),
+                        const SizedBox(height: 25),
+                        _header(data),
+                        const SizedBox(height: 14),
+                        _contentLayout(
+                          data,
+                          width - 32,
+                        ),
+                        const SizedBox(height: 20),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
 class _BranchInfo {
   final String name;
   final String? imageUrl;
+
   const _BranchInfo({
     required this.name,
     required this.imageUrl,
@@ -856,6 +1058,7 @@ class _DetailData {
   final String branchName;
   final String? branchImageUrl;
   final Map<String, dynamic> orderPayments;
+
   const _DetailData({
     required this.closure,
     required this.payments,

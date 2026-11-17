@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../services/auth_service.dart';
 import '../../services/product_service.dart';
 import '../../widgets/primary_button.dart';
+import 'dart:async';
 
 const Color _green = Color(0xFF0F6B1F);
 const Color _borderGrey = Color(0xFFBDBDBD);
@@ -13,6 +14,29 @@ const Color _textDark = Color(0xFF212121);
 const Color _teal = Color(0xFF63B7C4);
 const Color _red = Color(0xFFF4512A);
 const Color _cancel = Color(0xFFFF5722);
+
+
+class PrimeraLetraMayusculaFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final texto = newValue.text;
+    if (texto.isEmpty) return newValue;
+
+    final posicion = texto.indexOf(RegExp(r'[a-záéíóúñü]', caseSensitive: false));
+    if (posicion == -1) return newValue;
+
+    final nuevoTexto = texto.replaceRange(
+      posicion,
+      posicion + 1,
+      texto[posicion].toUpperCase(),
+    );
+
+    return newValue.copyWith(text: nuevoTexto);
+  }
+}
 
 class ProductFormScreen extends StatefulWidget {
   const ProductFormScreen({super.key});
@@ -59,12 +83,20 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   String _typeQuery = '';
   String? _errorMessage;
   String? _successMessage;
+  Timer? _messageTimer;
   bool get _esEmpleado =>
       (Session.user?.roleUser ?? '').trim().toLowerCase() == 'empleado';
-  bool get _puedeModificarPrecios {
+   bool get _puedeModificarPrecios {
     final rol = (Session.user?.roleUser ?? '').trim().toLowerCase();
-    return rol == 'administrador' || rol == 'supervisor';
+    return rol == 'administrador' ||
+        rol == 'supervisor' ||
+        rol == 'empleado';
   }
+  String _capitalizar(String texto) {
+  final t = texto.trim();
+  if (t.isEmpty) return t;
+  return t[0].toUpperCase() + t.substring(1);
+}
   @override
   void initState() {
     super.initState();
@@ -80,6 +112,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _newTypeController.dispose();
     _newUnitController.dispose();
     _stockController.dispose();
+    _messageTimer?.cancel();
     for (final controller in _stockControllersByBranch.values) {
       controller.dispose();
     }
@@ -256,7 +289,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   Future<void> _createCategory() async {
     if (_saving || _creatingCategory) return;
-    final name = _newCategoryController.text.trim();
+    final name = _capitalizar(_newCategoryController.text);
     if (name.isEmpty) {
       _showError('Escribe el nombre de la categoría.');
       return;
@@ -416,7 +449,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   Future<void> _createUnit() async {
     if (_saving || _creatingUnit) return;
-    final name = _newUnitController.text.trim();
+    final name = _capitalizar(_newUnitController.text);
     if (name.isEmpty) {
       _showError('Escribe el nombre de la unidad de inventario.');
       return;
@@ -469,7 +502,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   Future<void> _createType() async {
     if (_saving || _creatingType) return;
-    final name = _newTypeController.text.trim();
+    final name = _capitalizar(_newTypeController.text);
     if (name.isEmpty) {
       _showError('Escribe el nombre de la forma de venta.');
       return;
@@ -1013,6 +1046,10 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                   child: TextField(
                     controller: _newTypeController,
                     enabled: !_saving && !_creatingType,
+                    textCapitalization: TextCapitalization.sentences,
+                    inputFormatters: [
+                      PrimeraLetraMayusculaFormatter(),
+                    ],
                     onChanged: (value) => setState(
                       () => _typeQuery = value.trim().toLowerCase(),
                     ),
@@ -1067,7 +1104,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                                 ),
                               )
                             : const Icon(Icons.add_rounded),
-                        label: Text('Crear "$_typeQuery"'),
+                        label: Text('Crear "${_capitalizar(_typeQuery)}"'),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.black,
                           backgroundColor: _teal.withValues(alpha: 0.12),
@@ -1448,9 +1485,12 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           controller: controller,
           enabled: !_saving,
           maxLines: maxLines,
-          textCapitalization: capitalization,
+          textCapitalization: TextCapitalization.sentences,
           keyboardType: keyboardType,
-          inputFormatters: inputFormatters,
+          inputFormatters: [
+            PrimeraLetraMayusculaFormatter(),
+            ...?inputFormatters,
+          ],
           onChanged: (_) => _clearMessages(),
           style: const TextStyle(
             fontSize: 15,
@@ -1576,10 +1616,14 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Column(
-              children: [
+              children: [               
                 TextField(
                   controller: controller,
                   enabled: !_saving && !creando,
+                  textCapitalization: TextCapitalization.sentences,
+                  inputFormatters: [
+                    PrimeraLetraMayusculaFormatter(),
+                  ],
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     hintText: hint,
@@ -1621,7 +1665,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                               ),
                             )
                           : const Icon(Icons.add_rounded),
-                      label: Text('$createLabel "$query"'),
+                     label: Text('$createLabel "${_capitalizar(query)}"'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.black,
                         backgroundColor: _teal.withValues(alpha: 0.12),
@@ -2228,62 +2272,127 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     );
   }
 
-  Future<bool> _confirmRegistration(String name) async {
-    final result = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        title: const Text(
-          'Confirmar registro',
-          style: TextStyle(
-            color: Colors.black,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        content: Text(
-          '¿Estás seguro de que deseas registrar el producto "$name"?',
-          style: const TextStyle(
-            color: _textDark,
-            fontSize: 15,
-          ),
-        ),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: _cancel,
-              side: const BorderSide(color: _cancel),
-            ),
-            child: const Text('Cancelar'),
-          ),
-          OutlinedButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.black,
-              backgroundColor: _teal.withValues(alpha: 0.12),
-              side: const BorderSide(
-                color: _teal,
-                width: 1.5,
-              ),
-            ),
-            child: const Text('Aceptar'),
-          ),
-        ],
+ 
+Future<bool> _confirmRegistration(String name) async {
+  final result = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) => Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
       ),
-    );
-    return result == true;
-  }
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  color: _teal.withValues(alpha: 0.13),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.inventory_2_outlined,
+                  color: _teal,
+                  size: 34,
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Confirmar registro',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: _textDark,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text.rich(
+                TextSpan(
+                  style: const TextStyle(
+                    color: _textDark,
+                    fontSize: 15,
+                    height: 1.5,
+                  ),
+                  children: [
+                    const TextSpan(
+                      text: '¿Estás seguro de que deseas registrar el producto ',
+                    ),
+                    TextSpan(
+                      text: '"$name"',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const TextSpan(text: '?'),
+                  ],
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 26),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () =>
+                          Navigator.of(dialogContext).pop(false),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _cancel,
+                        side: const BorderSide(color: _cancel),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      child: const Text('Cancelar'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () =>
+                          Navigator.of(dialogContext).pop(true),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.black,
+                        backgroundColor: _teal.withValues(alpha: 0.12),
+                        side: const BorderSide(
+                          color: _teal,
+                          width: 1.5,
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      child: const Text('Aceptar'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  return result == true;
+}
+
 
   Future<void> _saveProduct() async {
     if (_saving) return;
-    final name = _nameController.text.trim();
+    final name = _capitalizar(_nameController.text);
     final barcode = _barcodeController.text.trim();
-    final description = _descriptionController.text.trim();
+    final description = _capitalizar(_descriptionController.text);
     final unidad = _unidadSeleccionada;
     if (name.isEmpty) {
       _showError('Ingresa el nombre del producto.');
@@ -2478,11 +2587,16 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       }
     }
   }
-  void _showError(String message) {
+   void _showMessage(
+    String message, {
+    required bool success,
+    bool autoHide = true,
+  }) {
     if (!mounted) return;
+    _messageTimer?.cancel();
     setState(() {
-      _errorMessage = message;
-      _successMessage = null;
+      _errorMessage = success ? null : message;
+      _successMessage = success ? message : null;
     });
     if (_scrollController.hasClients) {
       _scrollController.animateTo(
@@ -2491,73 +2605,76 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         curve: Curves.easeOut,
       );
     }
-  }
-  void _showSuccess(String message) {
-    if (!mounted) return;
-    setState(() {
-      _successMessage = message;
-      _errorMessage = null;
-    });
-  }
-  void _clearMessages() {
-    if (_errorMessage != null || _successMessage != null) {
+    if (!autoHide) return;
+    _messageTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted) return;
       setState(() {
         _errorMessage = null;
         _successMessage = null;
       });
-    }
+    });
+  }
+
+  void _showError(String message) => _showMessage(message, success: false);
+
+  void _showSuccess(String message, {bool autoHide = true}) =>
+      _showMessage(message, success: true, autoHide: autoHide);
+
+  void _clearMessages() {
+    if (_errorMessage == null && _successMessage == null) return;
+    _messageTimer?.cancel();
+    setState(() {
+      _errorMessage = null;
+      _successMessage = null;
+    });
   }
 
   Widget _messages() {
-    if (_errorMessage == null && _successMessage == null) {
-      return const SizedBox.shrink();
-    }
-    final error = _errorMessage != null;
-    final message = _errorMessage ?? _successMessage!;
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: error
-            ? const Color(0xFFFDECEA)
-            : const Color(0xFFE8F5E9),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: error
-              ? _red.withValues(alpha: 0.45)
-              : const Color(0xFF81C784),
+    final message = _errorMessage ?? _successMessage;
+    if (message == null) return const SizedBox.shrink();
+    final success = _successMessage != null;
+    final color = success ? const Color(0xFF188038) : const Color(0xFFD11A1A);
+    final background =
+        success ? const Color(0xFFE8F5E9) : const Color(0xFFFDECEC);
+    final outline =
+        success ? const Color(0xFFA5D6A7) : const Color(0xFFFFAAA5);
+
+    return Center(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 460),
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(17),
+          border: Border.all(color: outline, width: 1),
         ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            error
-                ? Icons.error_outline_rounded
-                : Icons.check_circle_outline,
-            color: error ? _red : const Color(0xFF2E7D32),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(
-                color: error
-                    ? const Color(0xFF7F1D1D)
-                    : const Color(0xFF1B5E20),
-                fontWeight: FontWeight.w600,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              success
+                  ? Icons.check_circle_outline_rounded
+                  : Icons.error_outline_rounded,
+              color: color,
+              size: 24,
+            ),
+            const SizedBox(width: 16),
+            Flexible(
+              child: Text(
+                message,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-          ),
-          IconButton(
-            onPressed: _clearMessages,
-            icon: const Icon(Icons.close_rounded),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
-
   Widget _botonVolver() {
     return Align(
       alignment: Alignment.centerLeft,

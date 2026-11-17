@@ -8,6 +8,25 @@ class CashClosureService {
       _db.collection('sales');
   CollectionReference<Map<String, dynamic>> get _orders =>
       _db.collection('orders');
+      
+  Future<double> _cashFromSale(Map<String, dynamic> sale) async {
+    final methods = sale['payment_method'];
+    if (methods is! List) return 0;
+    double total = 0;
+    for (final raw in methods) {
+      if (raw is! Map) continue;
+      var name = (raw['payment_methods_name'] ?? '').toString().trim();
+      final methodId = (raw['id_payment_methods'] ?? '').toString().trim();
+      if (name.isEmpty && methodId.isNotEmpty) {
+        final method = await _db.collection('payment_methods').doc(methodId).get();
+        name = (method.data()?['payment_methods_name'] ?? '').toString().trim();
+      }
+      if (name.toLowerCase() == 'efectivo') {
+        total += _toDouble(raw['amount']);
+      }
+    }
+    return total;
+  }
   Future<String> openCashRegister({
     required String idBranch,
     required String idUser,
@@ -70,6 +89,7 @@ class CashClosureService {
     final user = idUser.trim();
     if (branch.isEmpty || user.isEmpty) return null;
     final snapshot = await _ref
+        .where('id_users', isEqualTo: user)
         .where('status_closing', isEqualTo: false)
         .get();
     final matches = snapshot.docs.where((doc) {
@@ -153,11 +173,7 @@ class CashClosureService {
     for (final doc in snapshot.docs) {
       final data = doc.data();
       totalSale += _toDouble(data['total_sale']);
-      final received = _toDouble(data['cash_received']);
-      final change = _toDouble(data['change']);
-      if (received > 0) {
-        cashSale += received - change;
-      }
+      cashSale += await _cashFromSale(data);
       saleCount++;
     }
     return {
@@ -400,11 +416,7 @@ class CashClosureService {
       for (final saleDoc in salesSnapshot.docs) {
         final sale = saleDoc.data();
         totalSale += _toDouble(sale['total_sale']);
-        final received = _toDouble(sale['cash_received']);
-        final change = _toDouble(sale['change']);
-        if (received > 0) {
-          cashSale += received - change;
-        }
+        cashSale += await _cashFromSale(sale);
         saleCount++;
       }
       final initialCash = _toDouble(data['initial_cash']);

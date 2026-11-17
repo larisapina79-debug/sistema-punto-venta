@@ -18,6 +18,28 @@ const Color _mutedGrey = Color(0xFF757575);
 const Color _cancel = Color(0xFFF4512A);
 const Color _disabledFill = Color(0xFFF7F8F9);
 
+
+class PrimeraLetraMayusculaFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final texto = newValue.text;
+    if (texto.isEmpty) return newValue;
+    final posicion = texto.indexOf(
+      RegExp(r'[a-záéíóúñü]', caseSensitive: false),
+    );
+    if (posicion == -1) return newValue;
+    final nuevoTexto = texto.replaceRange(
+      posicion,
+      posicion + 1,
+      texto[posicion].toUpperCase(),
+    );
+    return newValue.copyWith(text: nuevoTexto);
+  }
+}
+
 class ProductDetailScreen extends StatefulWidget {
   final String productId;
   const ProductDetailScreen({
@@ -116,6 +138,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
       );
+  String _capitalizar(String texto) {
+  final t = texto.trim();
+  if (t.isEmpty) return t;
+  return t[0].toUpperCase() + t.substring(1);
+}
   @override
   void initState() {
     super.initState();
@@ -442,7 +469,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
   Future<void> _createCategory() async {
     if (_bloqueado || _creatingCategory) return;
-    final name = _newCategoryController.text.trim();
+       final name = _capitalizar(_newCategoryController.text);
     if (name.isEmpty) {
       _showError('Escribe el nombre de la categoría.');
       return;
@@ -572,7 +599,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   }
   Future<void> _createUnit() async {
     if (_bloqueado || _creatingUnit) return;
-    final name = _newUnitController.text.trim();
+    final name = _capitalizar(_newUnitController.text);
     if (name.isEmpty) {
       _showError('Escribe el nombre de la unidad de inventario.');
       return;
@@ -607,7 +634,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   }
   Future<void> _createType() async {
     if (_bloqueado || _creatingType) return;
-    final name = _newTypeController.text.trim();
+    final name = _capitalizar(_newTypeController.text);
     if (name.isEmpty) {
       _showError('Escribe el nombre de la forma de venta.');
       return;
@@ -1086,9 +1113,14 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               if (_tiposAbiertos && !_bloqueado) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                  child: TextField(
-                    controller: _newTypeController,
-                    enabled: !_bloqueado && !_creatingType,
+                  child: 
+                    TextField(
+                      controller: _newTypeController,
+                      enabled: !_bloqueado && !_creatingType,
+                      textCapitalization: TextCapitalization.sentences,
+                      inputFormatters: [
+                        PrimeraLetraMayusculaFormatter(),
+                      ],
                     onChanged: (value) =>
                         setState(() => _typeQuery = value.trim().toLowerCase()),
                     decoration: InputDecoration(
@@ -1136,7 +1168,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                                 ),
                               )
                             : const Icon(Icons.add_rounded),
-                        label: Text('Crear "$_typeQuery"'),
+                       label: Text('Crear "${_capitalizar(_typeQuery)}"'),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.black,
                           backgroundColor: _teal.withValues(alpha: 0.12),
@@ -1577,7 +1609,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           maxLines: maxLines,
           textCapitalization: capitalization,
           keyboardType: keyboardType,
-          inputFormatters: inputFormatters,
+          inputFormatters: [
+            if (keyboardType != TextInputType.number &&
+                keyboardType != TextInputType.phone)
+              PrimeraLetraMayusculaFormatter(),
+            ...?inputFormatters,
+          ],
           onTapOutside: focusNode == null ? null : (_) => focusNode.unfocus(),
           onChanged: (_) => _clearMessages(),
           style: const TextStyle(fontSize: 15, color: _textDark),
@@ -1689,10 +1726,14 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Column(
-              children: [
+              children: [     
                 TextField(
                   controller: controller,
                   enabled: !_bloqueado && !creando,
+                  textCapitalization: TextCapitalization.sentences,
+                  inputFormatters: [
+                    PrimeraLetraMayusculaFormatter(),
+                  ],
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     hintText: hint,
@@ -1729,7 +1770,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                               ),
                             )
                           : const Icon(Icons.add_rounded),
-                      label: Text('$createLabel "$query"'),
+                      label: Text('$createLabel "${_capitalizar(query)}"'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.black,
                         backgroundColor: _teal.withValues(alpha: 0.12),
@@ -2333,9 +2374,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
   Future<void> _guardar() async {
     if (_guardando || !_editando) return;
-    final name = _nameController.text.trim();
+    final name = _capitalizar(_nameController.text);
     final barcode = _barcodeController.text.trim();
-    final description = _descriptionController.text.trim();
+    final description = _capitalizar(_descriptionController.text);
     final unidad = _unidadSeleccionada;
     if (name.isEmpty) {
       _showError('Ingresa el nombre del producto.');

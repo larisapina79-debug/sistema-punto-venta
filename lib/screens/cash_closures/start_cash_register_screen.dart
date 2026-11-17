@@ -15,6 +15,31 @@ const Color _fieldBackground = Color(0xFFF8F8F8);
 const double _contentMaxWidth = 520;
 const Color _kCancel = Color(0xFFFF5722);
 
+
+class PrimeraLetraMayusculaFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final texto = newValue.text;
+    if (texto.isEmpty) return newValue;
+
+    final posicion = texto.indexOf(
+      RegExp(r'[a-záéíóúñü]', caseSensitive: false),
+    );
+    if (posicion == -1) return newValue;
+
+    final nuevoTexto = texto.replaceRange(
+      posicion,
+      posicion + 1,
+      texto[posicion].toUpperCase(),
+    );
+
+    return newValue.copyWith(text: nuevoTexto);
+  }
+}
+
 ButtonStyle _tealButtonStyle({
   double radius = 12,
   EdgeInsetsGeometry? padding,
@@ -150,11 +175,11 @@ class _StartCashRegisterScreenState
   }
 
   String get _timeText {
-    final hour = _now.hour.toString().padLeft(2, '0');
-    final minute = _now.minute.toString().padLeft(2, '0');
-    final second = _now.second.toString().padLeft(2, '0');
-    return '$hour:$minute:$second';
-  }
+  final hour = _now.hour % 12 == 0 ? 12 : _now.hour % 12;
+  final minute = _now.minute.toString().padLeft(2, '0');
+  final period = _now.hour < 12 ? 'a.m.' : 'p.m.';
+  return '$hour:$minute $period';
+}
 
   String _formatMoney(double value) {
     final parts = value.toStringAsFixed(2).split('.');
@@ -911,11 +936,15 @@ class _StartCashRegisterScreenState
                       ],
                     ),
                     if (short) ...[
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _commentController,
-                        maxLines: 2,
-                        maxLength: 200,
+                      const SizedBox(height: 12),                    
+                        TextField(
+                          controller: _commentController,
+                          maxLines: 2,
+                          maxLength: 200,
+                          textCapitalization: TextCapitalization.sentences,
+                          inputFormatters: [
+                            PrimeraLetraMayusculaFormatter(),
+                          ],
                         decoration: InputDecoration(
                           hintText: 'Comentario (opcional)',
                           filled: true,

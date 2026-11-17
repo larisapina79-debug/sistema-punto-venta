@@ -26,7 +26,12 @@ class _BranchStats {
 }
 
 class BranchesScreen extends StatefulWidget {
-  const BranchesScreen({super.key});
+  const BranchesScreen({
+  super.key,
+  this.initialBranchIds,
+});
+
+final List<String>? initialBranchIds;
 
   @override
   State<BranchesScreen> createState() => _BranchesScreenState();
@@ -40,7 +45,15 @@ class _BranchesScreenState extends State<BranchesScreen> {
   String _search = '';
   int _page = 0;
   String? _filtro;
+  bool _showOnlySelectedUserBranches = false;
 
+  @override
+  void initState() {
+    super.initState();
+
+    _showOnlySelectedUserBranches =
+        widget.initialBranchIds != null;
+  }
   @override
   void dispose() {
     _searchCtrl.dispose();
@@ -284,33 +297,33 @@ class _BranchesScreenState extends State<BranchesScreen> {
     );
   }
 
-  Widget _barraBusquedaYRegistro() {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth >= 650) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(child: _searchField()),
-              const SizedBox(width: 14),
-              _nuevoButton(),
-            ],
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+ Widget _barraBusquedaYRegistro() {
+  return LayoutBuilder(
+    builder: (context, constraints) {
+      if (constraints.maxWidth >= 650) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            _searchField(),
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: _nuevoButton(),
-            ),
+            Expanded(child: _searchField()),
+            const SizedBox(width: 14),
+            _nuevoButton(),
           ],
         );
-      },
-    );
-  }
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _searchField(),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: _nuevoButton(),
+          ),
+        ],
+      );
+    },
+  );
+}
 
   Widget _searchField() {
     return SizedBox(
@@ -386,6 +399,9 @@ class _BranchesScreenState extends State<BranchesScreen> {
       onTap: () {
         setState(() {
           _filtro = selected ? null : filtro;
+          if (_showOnlySelectedUserBranches) {
+            _showOnlySelectedUserBranches = false;
+          }
           _page = 0;
         });
       },
@@ -1065,8 +1081,16 @@ Widget _branchCard(
                     child: CircularProgressIndicator(color: _accent),
                   );
                 }
-               final all = _visibles(snap.data!);
-                final branches = all.where((b) {
+                  final visibles = _visibles(snap.data!);
+                  final selectedIds = widget.initialBranchIds?.toSet();
+                  final all = _showOnlySelectedUserBranches &&
+                          selectedIds != null
+                      ? visibles.where((branch) {
+                          final id = (branch['id'] ?? '').toString();
+                          return selectedIds.contains(id);
+                        }).toList()
+                      : visibles;
+                  final branches = all.where((b) {
                   final activa = b['branch_status'] == true;
                   if (_filtro == 'activas' && !activa) return false;
                   if (_filtro == 'desactivadas' && activa) return false;

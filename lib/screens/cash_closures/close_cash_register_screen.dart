@@ -13,6 +13,32 @@ const Color _kText = Color(0xFF171717);
 const Color _kMuted = Color(0xFF666666);
 const Color _kCancel = Color(0xFFFF5722);
 
+
+class PrimeraLetraMayusculaFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final texto = newValue.text;
+    if (texto.isEmpty) return newValue;
+
+    final posicion = texto.indexOf(
+      RegExp(r'[a-záéíóúñü]', caseSensitive: false),
+    );
+    if (posicion == -1) return newValue;
+
+    final nuevoTexto = texto.replaceRange(
+      posicion,
+      posicion + 1,
+      texto[posicion].toUpperCase(),
+    );
+
+    return newValue.copyWith(text: nuevoTexto);
+  }
+}
+
+
 ButtonStyle _tealButtonStyle({
   double radius = 12,
   EdgeInsetsGeometry? padding,
@@ -755,12 +781,12 @@ class _CloseCashRegisterScreenState
     ];
     return '${date.day} de ${months[date.month - 1]} de ${date.year}';
   }
-
+  
   String _formatTime(DateTime date) {
-    final hour = date.hour.toString().padLeft(2, '0');
+    final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
     final minute = date.minute.toString().padLeft(2, '0');
-    final second = date.second.toString().padLeft(2, '0');
-    return '$hour:$minute:$second';
+    final period = date.hour < 12 ? 'a.m.' : 'p.m.';
+    return '$hour:$minute $period';
   }
 
   @override
@@ -1110,7 +1136,7 @@ class _CloseCashRegisterScreenState
         ),
         const SizedBox(height: 14),
         _summaryRow('Efectivo inicial', _money(_initialCash)),
-        _summaryRow('Ventas en efectivo', _money(_cashSales)),
+        _summaryRow('Efectivo recibido por ventas', _money(_cashSales)),
         _summaryRow('Efectivo esperado', _money(_expectedCash)),
         _summaryRow(
           'Efectivo contado',
@@ -1120,12 +1146,15 @@ class _CloseCashRegisterScreenState
         const SizedBox(height: 16),
         _differenceCard(),
         if (_counted < _expectedCash) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: 16),                
           TextField(
             controller: _commentController,
             maxLines: 3,
             maxLength: 300,
             textCapitalization: TextCapitalization.sentences,
+            inputFormatters: [
+              PrimeraLetraMayusculaFormatter(),
+            ],
             decoration: InputDecoration(
               labelText: 'Motivo del faltante',
               hintText: 'Explica por qué falta efectivo...',
