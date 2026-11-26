@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../services/auth_service.dart';
 import '../../services/cash_closure_service.dart';
-
 const Color _kGreen = Color.fromARGB(255, 99, 183, 196);
 const Color _green = Color.fromARGB(255, 99, 183, 196);
 const Color _greenLight = Color.fromARGB(255, 99, 183, 196);
@@ -14,8 +13,6 @@ const Color _fieldBorder = Color(0xFFE0E0E0);
 const Color _fieldBackground = Color(0xFFF8F8F8);
 const double _contentMaxWidth = 520;
 const Color _kCancel = Color(0xFFFF5722);
-
-
 class PrimeraLetraMayusculaFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
@@ -24,22 +21,18 @@ class PrimeraLetraMayusculaFormatter extends TextInputFormatter {
   ) {
     final texto = newValue.text;
     if (texto.isEmpty) return newValue;
-
     final posicion = texto.indexOf(
       RegExp(r'[a-záéíóúñü]', caseSensitive: false),
     );
     if (posicion == -1) return newValue;
-
     final nuevoTexto = texto.replaceRange(
       posicion,
       posicion + 1,
       texto[posicion].toUpperCase(),
     );
-
     return newValue.copyWith(text: nuevoTexto);
   }
 }
-
 ButtonStyle _tealButtonStyle({
   double radius = 12,
   EdgeInsetsGeometry? padding,
@@ -75,6 +68,13 @@ class StartCashRegisterScreen extends StatefulWidget {
 class _StartCashRegisterScreenState
     extends State<StartCashRegisterScreen> {
   Timer? _timer;
+  void _goToLogin() {
+  Navigator.pushNamedAndRemoveUntil(
+    context,
+    '/login',
+    (route) => false,
+  );
+}
   DateTime _now = DateTime.now();
   bool _saving = false;
   bool _loadingBranch = true;
@@ -118,7 +118,7 @@ class _StartCashRegisterScreenState
       _hasExpected && _difference.abs() < 0.005;
   bool get _isShort =>
       _hasExpected && _difference < -0.005;
-
+  bool get _isOver => _hasExpected && _difference >= 0.005;
   @override
   void initState() {
     super.initState();
@@ -141,7 +141,6 @@ class _StartCashRegisterScreenState
       }
     });
   }
-  
   @override
   void dispose() {
     _timer?.cancel();
@@ -155,7 +154,6 @@ class _StartCashRegisterScreenState
     }
     super.dispose();
   }
-
   String get _dateText {
     const months = [
       'enero',
@@ -173,14 +171,12 @@ class _StartCashRegisterScreenState
     ];
     return '${_now.day} de ${months[_now.month - 1]} de ${_now.year}';
   }
-
   String get _timeText {
   final hour = _now.hour % 12 == 0 ? 12 : _now.hour % 12;
   final minute = _now.minute.toString().padLeft(2, '0');
   final period = _now.hour < 12 ? 'a.m.' : 'p.m.';
   return '$hour:$minute $period';
 }
-
   String _formatMoney(double value) {
     final parts = value.toStringAsFixed(2).split('.');
     final integerPart = parts[0];
@@ -194,7 +190,6 @@ class _StartCashRegisterScreenState
     }
     return '\$${buffer.toString()}.${parts[1]}';
   }
-
   Future<void> _loadAssignedBranch() async {
     try {
       final user = Session.user;
@@ -259,7 +254,6 @@ class _StartCashRegisterScreenState
       );
     }
   }
-
   void _showTopAlert(String message, {bool error = true}) {
     _alertTimer?.cancel();
     _alertEntry?.remove();
@@ -310,7 +304,6 @@ class _StartCashRegisterScreenState
       _alertEntry = null;
     });
   }
-
   Future<void> _showAlert(String title, String message) async {
     if (!mounted) return;
     await showDialog<void>(
@@ -350,7 +343,6 @@ class _StartCashRegisterScreenState
       ),
     );
   }
-
   Future<bool> _showConfirmDialog() async {
   final result = await showDialog<bool>(
     context: context,
@@ -492,7 +484,6 @@ class _StartCashRegisterScreenState
   );
   return result ?? false;
 }
-
   Widget _dialogRow(
     String label,
     String value, {
@@ -532,7 +523,6 @@ class _StartCashRegisterScreenState
       ),
     );
   }
-
   void _setCount(double denomination, int value) {
     final count = value.clamp(0, 99999);
     setState(() {
@@ -563,7 +553,6 @@ class _StartCashRegisterScreenState
           (int.tryParse(value) ?? 0).clamp(0, 99999);
     });
   }
-
   String _denomLabel(double denomination) {
     if (denomination == denomination.roundToDouble()) {
       final text = denomination.toInt().toString().replaceAllMapped(
@@ -574,7 +563,6 @@ class _StartCashRegisterScreenState
     }
     return '\$${denomination.toStringAsFixed(2)}';
   }
-
   Widget _denomRow(double denomination, {required bool compact}) {
     final count = _counts[denomination] ?? 0;
     final btn = compact ? 28.0 : 36.0;
@@ -688,7 +676,6 @@ class _StartCashRegisterScreenState
       ),
     );
   }
-
   Widget _stepButton({
     required IconData icon,
     required VoidCallback? onTap,
@@ -721,7 +708,6 @@ class _StartCashRegisterScreenState
       ),
     );
   }
-
   Widget _denomSection({
     required String title,
     required List<double> denominations,
@@ -812,7 +798,6 @@ class _StartCashRegisterScreenState
       ),
     );
   }
-
   Widget _cashSummaryCard() {
     final expected = _expectedCash;
     final balanced = _isBalanced;
@@ -821,7 +806,7 @@ class _StartCashRegisterScreenState
         ? const Color(0xFF237A3B)
         : short
             ? const Color(0xFFC62828)
-            : const Color(0xFFE65100);
+            : const Color(0xFFE68A00);
     final String statusText = balanced
         ? 'El efectivo cuadra'
         : short
@@ -829,11 +814,13 @@ class _StartCashRegisterScreenState
             : 'Sobran ${_formatMoney(_difference.abs())}';
     final Color borderColor = expected == null
         ? const Color(0xFFD3E7D6)
-        : statusColor.withValues(alpha: 0.5);
+        : _isOver
+            ? const Color(0xFFFFCC80)
+            : statusColor.withValues(alpha: 0.5);
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _isOver ? const Color(0xFFFFF4E5) : Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: borderColor),
       ),
@@ -918,7 +905,9 @@ class _StartCashRegisterScreenState
                         Icon(
                           balanced
                               ? Icons.check_circle_rounded
-                              : Icons.error_rounded,
+                              : short
+                                ? Icons.error_rounded
+                                : Icons.warning_amber_rounded,
                           color: statusColor,
                           size: 20,
                         ),
@@ -935,8 +924,8 @@ class _StartCashRegisterScreenState
                         ),
                       ],
                     ),
-                    if (short) ...[
-                      const SizedBox(height: 12),                    
+                    if (short || _isOver) ...[
+                      const SizedBox(height: 12),
                         TextField(
                           controller: _commentController,
                           maxLines: 2,
@@ -977,7 +966,6 @@ class _StartCashRegisterScreenState
       ),
     );
   }
-
   Widget _modeSelector() {
     return Container(
       padding: const EdgeInsets.all(4),
@@ -1020,7 +1008,6 @@ class _StartCashRegisterScreenState
       ),
     );
   }
-
   Widget _modeOption({
     required String title,
     required bool selected,
@@ -1061,7 +1048,6 @@ class _StartCashRegisterScreenState
       ),
     );
   }
-
  Widget _manualAmountField() {
   void normalizarImporte() {
     final texto = _amountController.text
@@ -1199,7 +1185,6 @@ class _StartCashRegisterScreenState
       ],
     );
   }
-
   Future<void> _onStart() async {
     if (_saving || _loadingBranch) return;
     final user = Session.user;
@@ -1237,7 +1222,8 @@ class _StartCashRegisterScreenState
         initialCash: _initialAmount,
         openingDate: DateTime.now(),
         configuredInitialCash: _expectedCash,
-        initialCashComment: _isShort
+        initialCashComment: (_isShort || _isOver) &&
+                _commentController.text.trim().isNotEmpty
             ? _commentController.text.trim()
             : null,
       );
@@ -1256,7 +1242,6 @@ class _StartCashRegisterScreenState
       }
     }
   }
-
   Widget _header() {
     final user = Session.user;
     final userName = user?.nameUser.trim().split(' ').first ?? '';
@@ -1313,7 +1298,6 @@ class _StartCashRegisterScreenState
       },
     );
   }
-
   Widget _userChip(String userName, bool compact) {
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: compact ? 130 : 240),
@@ -1354,7 +1338,6 @@ class _StartCashRegisterScreenState
       ),
     );
   }
-
   Widget _startButton() {
     return SizedBox(
       width: double.infinity,
@@ -1388,102 +1371,126 @@ class _StartCashRegisterScreenState
       ),
     );
   }
-
-  Widget _form() {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: _contentMaxWidth,
-        ),
-        child: SizedBox(
-          width: double.infinity,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(
-                width: double.infinity,
-                child: Text(
-                  'Inicio de caja',
-                  textAlign: TextAlign.center,
+Widget _form() {
+  return Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(
+        maxWidth: _contentMaxWidth,
+      ),
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _goToLogin,
+                style: TextButton.styleFrom(
+                  foregroundColor: _green,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  overlayColor: Colors.transparent,
+                ),
+                icon: const Icon(
+                  Icons.arrow_back_rounded,
+                  size: 21,
+                ),
+                label: const Text(
+                  'Regresar',
                   style: TextStyle(
-                    color: _black,
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-              const SizedBox(height: 5),
-              const SizedBox(
-                width: double.infinity,
+            ),
+            const SizedBox(height: 8),
+            const SizedBox(
+              width: double.infinity,
+              child: Text(
+                'Inicio de caja',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: _black,
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            const SizedBox(height: 5),
+            const SizedBox(
+              width: double.infinity,
+              child: Text(
+                'Prepara tu caja para comenzar a registrar ventas.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: _grayText,
+                  fontSize: 14,
+                  height: 1.4,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            _modeSelector(),
+            const SizedBox(height: 18),
+            if (_countMode) ...[
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final compact = constraints.maxWidth < 500;
+                  return IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: _denomSection(
+                            title: 'Billetes',
+                            denominations: _billDenoms
+                                .map((e) => e.toDouble())
+                                .toList(),
+                            compact: compact,
+                          ),
+                        ),
+                        SizedBox(width: compact ? 8 : 14),
+                        Expanded(
+                          child: _denomSection(
+                            title: 'Monedas',
+                            denominations: _coinDenoms,
+                            compact: compact,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ] else ...[
+              _manualAmountField(),
+            ],
+            const SizedBox(height: 18),
+            _cashSummaryCard(),
+            const SizedBox(height: 20),
+            _startButton(),
+            if (_loadingBranch) ...[
+              const SizedBox(height: 12),
+              const Center(
                 child: Text(
-                  'Prepara tu caja para comenzar a registrar ventas.',
-                  textAlign: TextAlign.center,
+                  'Verificando sucursal...',
                   style: TextStyle(
                     color: _grayText,
-                    fontSize: 14,
-                    height: 1.4,
+                    fontSize: 12,
                   ),
                 ),
               ),
-              const SizedBox(height: 18),
-              _modeSelector(),
-              const SizedBox(height: 18),
-              if (_countMode) ...[
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final compact = constraints.maxWidth < 500;
-                    return IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                            child: _denomSection(
-                              title: 'Billetes',
-                              denominations: _billDenoms
-                                  .map((e) => e.toDouble())
-                                  .toList(),
-                              compact: compact,
-                            ),
-                          ),
-                          SizedBox(width: compact ? 8 : 14),
-                          Expanded(
-                            child: _denomSection(
-                              title: 'Monedas',
-                              denominations: _coinDenoms,
-                              compact: compact,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ] else ...[
-                _manualAmountField(),
-              ],
-              const SizedBox(height: 18),
-              _cashSummaryCard(),
-              const SizedBox(height: 20),
-              _startButton(),
-              if (_loadingBranch) ...[
-                const SizedBox(height: 12),
-                const Center(
-                  child: Text(
-                    'Verificando sucursal...',
-                    style: TextStyle(
-                      color: _grayText,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ],
             ],
-          ),
+          ],
         ),
       ),
-    );
-  }
-
+    ),
+  );
+}
   @override
   Widget build(BuildContext context) {
     return Scaffold(

@@ -1,5 +1,8 @@
 import 'dart:ui' show PathMetric, Path, Rect, RRect, Radius;
+import 'dart:ui' as ui;
 import 'dart:async';
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -13,7 +16,6 @@ const Color _textDark = Color(0xFF212121);
 const Color _teal = Color(0xFF63B7C4);
 const Color _red = Color(0xFFF4512A);
 const Color _cancel = Color(0xFFFF5722);
-
 class _FirstUpperFormatter extends TextInputFormatter {
   const _FirstUpperFormatter();
   @override
@@ -31,7 +33,6 @@ class _FirstUpperFormatter extends TextInputFormatter {
     );
   }
 }
-
 String _capitalizar(String texto) {
   final t = texto.trim();
   if (t.isEmpty) return t;
@@ -39,7 +40,6 @@ String _capitalizar(String texto) {
 }
 class BranchFormScreen extends StatefulWidget {
   const BranchFormScreen({super.key});
-
   @override
   State<BranchFormScreen> createState() => _BranchFormScreenState();
 }
@@ -58,7 +58,10 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
   Timer? _messageTimer;
   String? _successMessage;
   bool _registrado = false;
-
+  bool get _canUseCamera =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
   ButtonStyle get _cancelStyle => OutlinedButton.styleFrom(
         foregroundColor: _cancel,
         backgroundColor: Colors.white,
@@ -67,7 +70,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
       );
-
   ButtonStyle get _acceptStyle => OutlinedButton.styleFrom(
         foregroundColor: Colors.black,
         backgroundColor: _teal.withValues(alpha: 0.12),
@@ -76,7 +78,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
       );
-
   @override
   void dispose() {
     _messageTimer?.cancel();
@@ -86,21 +87,64 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
     _scrollController.dispose();
     super.dispose();
   }
-
   Future<void> _selectImage() async {
     if (_saving) return;
+    if (!_canUseCamera) {
+      await _pickImage(ImageSource.gallery);
+      return;
+    }
+    final ImageSource? source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Imagen de la sucursal',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: _textDark,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                leading:
+                    const Icon(Icons.photo_camera_outlined, color: _teal),
+                title: const Text('Tomar foto'),
+                onTap: () =>
+                    Navigator.pop(sheetContext, ImageSource.camera),
+              ),
+              ListTile(
+                leading:
+                    const Icon(Icons.photo_library_outlined, color: _teal),
+                title: const Text('Subir foto'),
+                onTap: () =>
+                    Navigator.pop(sheetContext, ImageSource.gallery),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    await _pickImage(source);
+  }
+  Future<void> _pickImage(ImageSource source) async {
     try {
       final XFile? selectedImage = await _picker.pickImage(
-        source: ImageSource.gallery,
+        source: source,
         maxWidth: 1600,
         maxHeight: 1600,
       );
       if (selectedImage == null || !mounted) return;
-      if (!selectedImage.name.toLowerCase().endsWith('.png')) {
-        _showError('Solo se permiten imágenes PNG.');
-        return;
-      }
-      final Uint8List bytes = await selectedImage.readAsBytes();
+      Uint8List bytes = await selectedImage.readAsBytes();
       if (!mounted) return;
       const List<int> pngSignature = [
         0x89,
@@ -119,21 +163,45 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
           ).toString() ==
               pngSignature.toString();
       if (!isPng) {
-        _showError(
-          'El archivo seleccionado no es una imagen PNG válida.',
-        );
-        return;
+        try {
+          bytes = await _toPng(bytes);
+        } catch (_) {
+          _showError('El archivo seleccionado no es una imagen válida.');
+          return;
+        }
       }
+      if (!mounted) return;
+      final XFile finalImage = XFile.fromData(
+        bytes,
+        name: 'sucursal.png',
+        mimeType: 'image/png',
+      );
       setState(() {
-        _image = selectedImage;
+        _image = finalImage;
         _imageBytes = bytes;
         _errorMessage = null;
       });
     } catch (e) {
       debugPrint('Error al seleccionar imagen: $e');
       if (!mounted) return;
-      _showError('No se pudo seleccionar la imagen.');
+      _showError(
+        source == ImageSource.camera
+            ? 'No se pudo abrir la cámara.'
+            : 'No se pudo seleccionar la imagen.',
+      );
     }
+  }
+  Future<Uint8List> _toPng(Uint8List bytes) async {
+    final ui.Codec codec = await ui.instantiateImageCodec(bytes);
+    final ui.FrameInfo frame = await codec.getNextFrame();
+    final ByteData? data =
+        await frame.image.toByteData(format: ui.ImageByteFormat.png);
+    frame.image.dispose();
+    codec.dispose();
+    if (data == null) {
+      throw Exception('No se pudo convertir la imagen.');
+    }
+    return data.buffer.asUint8List();
   }
   void _removeImage() {
     if (_saving) return;
@@ -142,7 +210,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
       _imageBytes = null;
     });
   }
-
    Future<bool> _confirmarRegistro(String name) async {
     final bool? result = await showDialog<bool>(
       context: context,
@@ -227,7 +294,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
     );
     return result == true;
   }
-
   Future<void> _saveBranch() async {
     if (_saving || _registrado) return;
     final String name = _capitalizar(_nameController.text);
@@ -292,7 +358,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
       }
     }
   }
-
   void _scrollArriba() {
     if (_scrollController.hasClients) {
       _scrollController.animateTo(
@@ -302,7 +367,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
       );
     }
   }
-
   void _showError(String message) {
     if (!mounted) return;
     _messageTimer?.cancel();
@@ -316,7 +380,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
       if (_errorMessage == message) setState(() => _errorMessage = null);
     });
   }
-
   void _showSuccess(String message) {
     if (!mounted) return;
     _messageTimer?.cancel();
@@ -326,7 +389,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
     });
     _scrollArriba();
   }
-
   void _clearError() {
     _messageTimer?.cancel();
     if (_errorMessage != null || _successMessage != null) {
@@ -336,19 +398,15 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
       });
     }
   }
-
   Widget _messages() {
     if (_errorMessage == null && _successMessage == null) {
       return const SizedBox.shrink();
     }
-
     final error = _errorMessage != null;
     final message = _errorMessage ?? _successMessage!;
-
     final color = error ? const Color(0xFFC62828) : const Color(0xFF2E7D32);
     final bg = error ? const Color(0xFFFDECEA) : const Color(0xFFE8F5E9);
     final border = error ? const Color(0xFFF5B5AE) : const Color(0xFFA5D6A7);
-
     return Center(
       child: Container(
         margin: const EdgeInsets.only(bottom: 16),
@@ -382,7 +440,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
       ),
     );
   }
-
   Widget _botonVolver() {
     return Align(
       alignment: Alignment.centerLeft,
@@ -410,7 +467,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
       ),
     );
   }
-
   Widget _campo({
     required String titulo,
     required TextEditingController controller,
@@ -489,7 +545,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
       ],
     );
   }
-
   Widget _campoTelefono() {
     return _campo(
       titulo: 'Número de teléfono',
@@ -502,7 +557,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
       ],
     );
   }
-
   Widget _campoLogo() {
     final bool hasImage = _imageBytes != null;
     return Column(
@@ -529,26 +583,31 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
                 fit: StackFit.expand,
                 children: [
                   if (hasImage)
-                    Image.memory(
-                      _imageBytes!,
-                      fit: BoxFit.cover,
-                      filterQuality: FilterQuality.high,
-                      gaplessPlayback: true,
-                    )
+                      Container(
+                        color: Colors.white,
+                        padding: const EdgeInsets.all(12),
+                        child: Image.memory(
+                          _imageBytes!,
+                          fit: BoxFit.contain,
+                          alignment: Alignment.center,
+                          filterQuality: FilterQuality.high,
+                          gaplessPlayback: true,
+                        ),
+                      )
                   else
                     Container(
                       color: const Color(0xFFFAFCFC),
-                      child: const Column(
+                      child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.image_outlined,
                             size: 42,
                             color: _teal,
                           ),
-                          SizedBox(height: 10),
-                          Text(
-                            'Agregar imagen PNG',
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Agregar imagen',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 16,
@@ -556,11 +615,13 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
                               color: _textDark,
                             ),
                           ),
-                          SizedBox(height: 5),
+                          const SizedBox(height: 5),
                           Text(
-                            'Toca aquí para elegir una imagen',
+                            _canUseCamera
+                                ? 'Toca aquí para tomar o subir una imagen'
+                                : 'Toca aquí para elegir una imagen',
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               color: _hintGrey,
                               fontSize: 13,
                             ),
@@ -599,7 +660,7 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
                               ),
                               SizedBox(width: 7),
                               Text(
-                                'Cambiar imagen PNG',
+                                'Cambiar imagen',
                                 style: TextStyle(
                                   color: Colors.white,
                                   fontSize: 13,
@@ -635,28 +696,9 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 8),
-        const Row(
-          children: [
-            Icon(
-              Icons.info_outline,
-              size: 15,
-              color: _hintGrey,
-            ),
-            SizedBox(width: 6),
-            Text(
-              'Formato permitido: PNG',
-              style: TextStyle(
-                color: _hintGrey,
-                fontSize: 12,
-              ),
-            ),
-          ],
-        ),
       ],
     );
   }
-
   Widget _formularioDesktop() {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -689,7 +731,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
       ],
     );
   }
-
   Widget _formularioMovil() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -713,7 +754,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
       ],
     );
   }
-
   @override
   Widget build(BuildContext context) {
     final double ancho = MediaQuery.of(context).size.width;
@@ -735,7 +775,7 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                 _messages(), 
+                 _messages(),
                   _botonVolver(),
                   const SizedBox(height: 12),
                   Text(
@@ -808,7 +848,6 @@ class _DashedBorderPainter extends CustomPainter {
   const _DashedBorderPainter({
     required this.color,
   });
-
   @override
   void paint(Canvas canvas, Size size) {
     const double strokeWidth = 1.5;
@@ -844,7 +883,6 @@ class _DashedBorderPainter extends CustomPainter {
       }
     }
   }
-
   @override
   bool shouldRepaint(
     covariant _DashedBorderPainter oldDelegate,

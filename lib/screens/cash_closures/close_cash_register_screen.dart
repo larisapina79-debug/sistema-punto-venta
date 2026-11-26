@@ -12,8 +12,6 @@ const Color _kBackground = Colors.white;
 const Color _kText = Color(0xFF171717);
 const Color _kMuted = Color(0xFF666666);
 const Color _kCancel = Color(0xFFFF5722);
-
-
 class PrimeraLetraMayusculaFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
@@ -22,23 +20,18 @@ class PrimeraLetraMayusculaFormatter extends TextInputFormatter {
   ) {
     final texto = newValue.text;
     if (texto.isEmpty) return newValue;
-
     final posicion = texto.indexOf(
       RegExp(r'[a-záéíóúñü]', caseSensitive: false),
     );
     if (posicion == -1) return newValue;
-
     final nuevoTexto = texto.replaceRange(
       posicion,
       posicion + 1,
       texto[posicion].toUpperCase(),
     );
-
     return newValue.copyWith(text: nuevoTexto);
   }
 }
-
-
 ButtonStyle _tealButtonStyle({
   double radius = 12,
   EdgeInsetsGeometry? padding,
@@ -65,7 +58,6 @@ ButtonStyle _tealButtonStyle({
     overlayColor: WidgetStateProperty.all(Colors.transparent),
   );
 }
-
 class CloseCashRegisterScreen extends StatefulWidget {
   const CloseCashRegisterScreen({
     super.key,
@@ -84,7 +76,6 @@ class CloseCashRegisterScreen extends StatefulWidget {
   final double totalSales;
   final double cashSales;
   final int saleCount;
-
   @override
   State<CloseCashRegisterScreen> createState() =>
       _CloseCashRegisterScreenState();
@@ -123,6 +114,7 @@ class _CloseCashRegisterScreenState
   String? _error;
   String _amount = '';
   double? _countedCash;
+  Map<String, dynamic> _summary = {};
   double? _liveCashSale;
   int? _liveSaleCount;
   double get _initialCash =>
@@ -131,14 +123,21 @@ class _CloseCashRegisterScreenState
       _liveCashSale ?? _closure?.cashSale ?? widget.cashSales;
   int get _saleCount =>
       _liveSaleCount ?? _closure?.saleCount ?? widget.saleCount;
-  double get _expectedCash => _initialCash + _cashSales;
+  double get _cashOrders => (_summary['cash_order'] as num?)?.toDouble() ?? 0;
+  double get _totalOrders => (_summary['total_order'] as num?)?.toDouble() ?? 0;
+  double get _turnSales => (_summary['total_sale'] as num?)?.toDouble() ?? 0;
+  double get _dailySales => (_summary['daily_total_sale'] as num?)?.toDouble() ?? 0;
+  Map<String, double> get _saleMethods => Map<String, double>.from(_summary['sale_payment_methods'] as Map? ?? {});
+  Map<String, double> get _orderMethods => Map<String, double>.from(_summary['order_payment_methods'] as Map? ?? {});
+  String _methodLabel(String name) => name.isEmpty ? name : name[0].toUpperCase() + name.substring(1);
+  double get _expectedCash => _initialCash + _cashSales + _cashOrders;
+  double get _cashDifference => ((_counted - _expectedCash) * 100).round() / 100;
   double get _denomTotal => _counts.entries.fold(
         0.0,
         (total, entry) => total + entry.key * entry.value,
       );
   double get _counted =>
       _typeTotal ? (_countedCash ?? 0) : _denomTotal;
-
   @override
   void initState() {
     super.initState();
@@ -154,10 +153,8 @@ class _CloseCashRegisterScreenState
   if (!_amountFocusNode.hasFocus) {
     _normalizarEfectivo();
   }
-
   if (mounted) setState(() {});
 }
-
   @override
   void dispose() {
     _cashController.dispose();
@@ -169,7 +166,6 @@ class _CloseCashRegisterScreenState
     }
     super.dispose();
   }
-
   Future<void> _loadCashData() async {
     if (mounted) {
       setState(() {
@@ -177,6 +173,7 @@ class _CloseCashRegisterScreenState
         _error = null;
         _closure = null;
         _liveCashSale = null;
+        _summary = {};
         _liveSaleCount = null;
       });
     }
@@ -242,6 +239,7 @@ class _CloseCashRegisterScreenState
       setState(() {
         _closure = loaded;
         if (summary != null) {
+          _summary = summary;
           _liveCashSale =
               (summary['cash_sale'] as num).toDouble();
           _liveSaleCount =
@@ -267,7 +265,6 @@ class _CloseCashRegisterScreenState
     }
     return amount;
   }
-
   String _formatInputValue(String value) {
     final cleanValue = value.replaceAll(',', '');
     if (cleanValue.isEmpty) return '';
@@ -284,7 +281,6 @@ class _CloseCashRegisterScreenState
     }
     return formattedInteger;
   }
-
   void _restoreController() {
     final formatted = _formatInputValue(_amount);
     _updatingController = true;
@@ -296,7 +292,6 @@ class _CloseCashRegisterScreenState
     );
     _updatingController = false;
   }
-
   void _updateAmount(String value, {int? cursorPosition}) {
     final cleanValue = value.replaceAll(',', '');
     if (cleanValue.isEmpty) {
@@ -346,7 +341,6 @@ class _CloseCashRegisterScreenState
     );
     _updatingController = false;
   }
-
   void _onAmountChanged(String value) {
     if (_updatingController) return;
     final cursor = _cashController.selection.baseOffset;
@@ -358,13 +352,11 @@ class _CloseCashRegisterScreenState
       );
       rawCursor = beforeCursor.replaceAll(',', '').length;
     }
-
     _updateAmount(
       value.replaceAll(',', ''),
       cursorPosition: rawCursor,
     );
   }
-
   void _setCount(double denomination, int value) {
     setState(() => _counts[denomination] = value);
     final text = value.toString();
@@ -378,7 +370,6 @@ class _CloseCashRegisterScreenState
       );
     }
   }
-
   void _changeCount(double denomination, int delta) {
     final next = ((_counts[denomination] ?? 0) + delta)
         .clamp(0, 99999)
@@ -397,13 +388,11 @@ class _CloseCashRegisterScreenState
     final value = int.tryParse(text) ?? 0;
     setState(() => _counts[denomination] = value);
   }
-
   String _denomLabel(double denomination) {
     return denomination >= 1
         ? '\$${_formatInputValue(denomination.toInt().toString())}'
         : '\$${denomination.toStringAsFixed(2)}';
   }
-
   void _goToSummary() {
     FocusScope.of(context).unfocus();
     if (_typeTotal && _countedCash == null) {
@@ -416,7 +405,6 @@ class _CloseCashRegisterScreenState
     }
     setState(() => _confirmedCount = true);
   }
-
   void _showTopAlert({
     required String message,
     IconData? icon,
@@ -489,18 +477,16 @@ class _CloseCashRegisterScreenState
       ),
     );
     overlay.insert(overlayEntry);
-
     Future.delayed(const Duration(seconds: 2), () {
       if (overlayEntry.mounted) {
         overlayEntry.remove();
       }
     });
   }
-
   Future<void> _showCloseConfirmation() async {
   if (_saving) return;
   final now = DateTime.now();
-  final difference = _counted - _expectedCash;
+  final difference = _cashDifference;
   final confirmed = await showDialog<bool>(
     context: context,
     barrierDismissible: !_saving,
@@ -704,7 +690,6 @@ class _CloseCashRegisterScreenState
     await _confirmClose();
   }
 }
-
   Future<void> _confirmClose() async {
     if (_saving) return;
     final closure = _closure;
@@ -715,7 +700,7 @@ class _CloseCashRegisterScreenState
       );
       return;
     }
-    if (_counted < _expectedCash &&
+    if (_cashDifference < 0 &&
         _commentController.text.trim().isEmpty) {
       _showTopAlert(
         message: 'Escribe el motivo del faltante de efectivo.',
@@ -728,7 +713,8 @@ class _CloseCashRegisterScreenState
       await _service.closeCashRegister(
         idClosure: closure.idClosure,
         recordedCash: _counted,
-        closingComment: _counted < _expectedCash
+        closingComment: _cashDifference != 0 &&
+                _commentController.text.trim().isNotEmpty
             ? _commentController.text.trim()
             : null,
       );
@@ -749,7 +735,6 @@ class _CloseCashRegisterScreenState
       );
     }
   }
-
   String _money(double value) {
     final fixed = value.abs().toStringAsFixed(2).split('.');
     final grouped = fixed[0].replaceAllMapped(
@@ -759,11 +744,9 @@ class _CloseCashRegisterScreenState
     final sign = value < 0 ? '-' : '';
     return '$sign\$$grouped.${fixed[1]}';
   }
-
   String _formatDate(DateTime date) {
     return '${_formatDateOnly(date)}  ${_formatTime(date)}';
   }
-
   String _formatDateOnly(DateTime date) {
     const months = [
       'enero',
@@ -781,14 +764,12 @@ class _CloseCashRegisterScreenState
     ];
     return '${date.day} de ${months[date.month - 1]} de ${date.year}';
   }
-  
   String _formatTime(DateTime date) {
     final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
     final minute = date.minute.toString().padLeft(2, '0');
     final period = date.hour < 12 ? 'a.m.' : 'p.m.';
     return '$hour:$minute $period';
   }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -800,7 +781,6 @@ class _CloseCashRegisterScreenState
       ),
     );
   }
-
   Widget _buildBody() {
     if (_loading) {
       return const Center(
@@ -871,8 +851,8 @@ class _CloseCashRegisterScreenState
           ),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: _contentMaxWidth,
+              constraints: BoxConstraints(
+                maxWidth: _confirmedCount ? 1000 : _contentMaxWidth,
               ),
               child: SizedBox(
                 width: double.infinity,
@@ -886,7 +866,6 @@ class _CloseCashRegisterScreenState
       },
     );
   }
-
   Widget _title(String title, String subtitle) {
     return Column(
       children: [
@@ -911,7 +890,6 @@ class _CloseCashRegisterScreenState
       ],
     );
   }
-
   Widget _countStep() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1084,7 +1062,6 @@ class _CloseCashRegisterScreenState
       ],
     );
   }
-
   Widget _cashModeOption({
     required String title,
     required bool selected,
@@ -1125,28 +1102,142 @@ class _CloseCashRegisterScreenState
       ),
     );
   }
+  Widget _summaryHeading(String label) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: 4),
+      child: Text(label, style: const TextStyle(
+        color: _kText, fontSize: 16, fontWeight: FontWeight.bold,
+      )),
+    );
+  }
+
+  Widget _summaryNote(String message) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Text(message, style: const TextStyle(
+        color: _kMuted, fontSize: 13, height: 1.4,
+      )),
+    );
+  }
+
+  Widget _summaryPair(List<Widget> left, List<Widget> right) {
+    Widget panel(List<Widget> children) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFFE3E8E5)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: LayoutBuilder(builder: (context, constraints) {
+        if (constraints.maxWidth < 680) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [panel(left), const SizedBox(height: 14), panel(right)],
+          );
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: panel(left)),
+              const SizedBox(width: 16),
+              Expanded(child: panel(right)),
+            ],
+          ),
+        );
+      }),
+    );
+  }
 
   Widget _summaryStep() {
+    List<String> usedMethods(Map<String, double> payments) => payments.entries
+        .where((entry) => entry.value != 0)
+        .map((entry) => entry.key)
+        .toList()..sort((a, b) {
+          if (a == b) return 0;
+          if (a == 'efectivo') return -1;
+          if (b == 'efectivo') return 1;
+          return a.compareTo(b);
+        });
+    final saleMethods = usedMethods(_saleMethods);
+    final orderMethods = usedMethods(_orderMethods);
+    final income = _turnSales + _totalOrders;
+    final otherPayments = income - _cashSales - _cashOrders;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _title(
           'Resumen del cierre',
-          'Revisa los datos antes de cerrar la caja.',
+          'Revisa los ingresos y el efectivo antes de cerrar la caja.',
         ),
-        const SizedBox(height: 14),
+        _summaryPair(
+          [
+        _summaryHeading('Ingresos por ventas'),
+        if (saleMethods.isEmpty && _saleCount == 0)
+          _summaryNote('No se registraron ventas durante este turno.')
+        else ...[
+          for (final name in saleMethods)
+            _summaryRow(_methodLabel(name), _money(_saleMethods[name] ?? 0)),
+          _summaryRow('Total de ventas del turno', _money(_turnSales)),
+        ],
+        _summaryRow('Total de ventas del día', _money(_dailySales)),
+        _summaryNote('Total de ventas del turno actual.'),
+          ],
+          [
+        _summaryHeading('Ingresos por pedidos'),
+        if (orderMethods.isEmpty && _totalOrders == 0)
+          _summaryNote('No se registraron cobros de pedidos durante este turno.')
+        else ...[
+          for (final name in orderMethods)
+            _summaryRow(_methodLabel(name), _money(_orderMethods[name] ?? 0)),
+          _summaryRow('Total recibido por pedidos', _money(_totalOrders)),
+        ],
+          ],
+        ),
+        _summaryPair(
+          [
+        _summaryHeading('Resumen general del turno'),
+        _summaryRow('Efectivo inicial', _money(_initialCash)),
+        _summaryRow('Total de ingresos del turno', _money(income)),
+        _summaryRow('Total general con efectivo inicial', _money(_initialCash + income)),
+        _summaryNote('Incluye el efectivo inicial y todos los pagos de ventas y pedidos del turno, tanto en efectivo como por otros métodos.'),
+          ],
+          [
+        _summaryHeading('Desglose del efectivo en caja'),
         _summaryRow('Efectivo inicial', _money(_initialCash)),
         _summaryRow('Efectivo recibido por ventas', _money(_cashSales)),
-        _summaryRow('Efectivo esperado', _money(_expectedCash)),
-        _summaryRow(
-          'Efectivo contado',
-          _money(_counted),
-          last: true,
+        _summaryRow('Efectivo recibido por pedidos', _money(_cashOrders)),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFFECF6F8),
+            border: Border.all(color: _kGreen),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _summaryRow('Efectivo esperado en caja', _money(_expectedCash), last: true),
+              _summaryNote('Es el dinero físico (billetes y monedas) que debe haber en caja. No incluye transferencias, tarjetas ni otros pagos distintos del efectivo.'),
+            ],
+          ),
+        ),
+        _summaryRow('Total recibido en otros métodos de pago', _money(otherPayments)),
+        _summaryNote('Este importe no se cuenta como efectivo físico ni se utiliza para calcular faltantes o sobrantes de caja.'),
+          ],
         ),
         const SizedBox(height: 16),
         _differenceCard(),
-        if (_counted < _expectedCash) ...[
-          const SizedBox(height: 16),                
+        if (_cashDifference != 0) ...[
+          const SizedBox(height: 16),
           TextField(
             controller: _commentController,
             maxLines: 3,
@@ -1156,8 +1247,12 @@ class _CloseCashRegisterScreenState
               PrimeraLetraMayusculaFormatter(),
             ],
             decoration: InputDecoration(
-              labelText: 'Motivo del faltante',
-              hintText: 'Explica por qué falta efectivo...',
+              labelText: _cashDifference < 0
+                  ? 'Motivo del faltante'
+                  : 'Motivo del sobrante (opcional)',
+              hintText: _cashDifference < 0
+                  ? 'Explica por qué falta efectivo...'
+                  : 'Puedes explicar por qué sobra efectivo...',
               alignLabelWithHint: true,
               filled: true,
               fillColor: const Color(0xFFF8F8F8),
@@ -1268,7 +1363,6 @@ class _CloseCashRegisterScreenState
       ],
     );
   }
-
   Widget _summaryRow(
     String label,
     String value, {
@@ -1315,7 +1409,6 @@ class _CloseCashRegisterScreenState
       ),
     );
   }
-
   Widget _denomSection() {
     return Center(
       child: ConstrainedBox(
@@ -1352,7 +1445,6 @@ class _CloseCashRegisterScreenState
       ),
     );
   }
-
   Widget _denomCard(
     String title,
     List<double> denominations, {
@@ -1444,7 +1536,6 @@ class _CloseCashRegisterScreenState
       ),
     );
   }
-
   Widget _denomRow(double denomination, {required bool compact}) {
     final count = _counts[denomination] ?? 0;
     final btn = compact ? 28.0 : 36.0;
@@ -1498,7 +1589,6 @@ class _CloseCashRegisterScreenState
         ),
       ],
     );
-
     final amountText = Text(
       _money(denomination * count),
       maxLines: 1,
@@ -1558,7 +1648,6 @@ class _CloseCashRegisterScreenState
       ),
     );
   }
-
   Widget _stepButton({
     required IconData icon,
     required VoidCallback? onTap,
@@ -1628,7 +1717,6 @@ class _CloseCashRegisterScreenState
       _cashController.text = nuevo.toStringAsFixed(2);
       _normalizarEfectivo();
     }
-
   Widget _amountField() {
     final focused = _amountFocusNode.hasFocus;
     return Container(
@@ -1725,9 +1813,8 @@ class _CloseCashRegisterScreenState
       ),
     );
   }
-
   Widget _differenceCard() {
-    final difference = _counted - _expectedCash;
+    final difference = _cashDifference;
     final String title;
     final String message;
     final Color color;
@@ -1736,9 +1823,9 @@ class _CloseCashRegisterScreenState
     if (difference > 0) {
       title = 'Sobrante de efectivo';
       message = 'Hay más efectivo del esperado en la caja.';
-      color = const Color(0xFF237A3B);
-      background = const Color(0xFFEFF8F0);
-      borderColor = const Color(0xFFB8DEC0);
+      color = const Color(0xFFE68A00);
+      background = const Color(0xFFFFF4E5);
+      borderColor = const Color(0xFFFFCC80);
     } else if (difference < 0) {
       title = 'Faltante de efectivo';
       message = 'Hay menos efectivo del esperado en la caja.';
@@ -1766,6 +1853,15 @@ class _CloseCashRegisterScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          const Text(
+            'Efectivo contado',
+            style: TextStyle(
+              color: _kText,
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
           const Text(
             'Diferencia de caja',
             style: TextStyle(

@@ -1,5 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../services/branch_service.dart';
@@ -17,7 +20,6 @@ class BranchDetailScreen extends StatefulWidget {
     super.key,
     required this.branchId,
   });
-
   @override
   State<BranchDetailScreen> createState() =>
       _BranchDetailScreenState();
@@ -41,7 +43,10 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
   String? _mensajeGeneral;
   bool _mostrandoMensajeGeneral = false;
   bool _mensajeExito = false;
-
+  bool get _puedeUsarCamara =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
   ButtonStyle get _cancelStyle => OutlinedButton.styleFrom(
         foregroundColor: _red,
         backgroundColor: Colors.white,
@@ -50,7 +55,6 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
       );
-
   ButtonStyle get _acceptStyle => OutlinedButton.styleFrom(
         foregroundColor: Colors.black,
         backgroundColor: _teal.withValues(alpha: 0.12),
@@ -59,13 +63,11 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
       );
-
   @override
   void initState() {
     super.initState();
     _cargarSucursal();
   }
-
   @override
   void dispose() {
     nombreController.dispose();
@@ -74,7 +76,6 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
   _scrollController.dispose();
     super.dispose();
   }
-
   Future<void> _cargarSucursal() async {
     if (mounted) {
       setState(() => _cargando = true);
@@ -107,11 +108,9 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       }
     }
   }
-
   void _regresar() {
     Navigator.of(context).maybePop();
   }
-
   void _editar() {
     setState(() {
       _editando = true;
@@ -120,7 +119,6 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       _mostrandoMensajeGeneral = false;
     });
   }
-
   void _cancelar() {
     setState(() {
       nombreController.text = _nombreOriginal;
@@ -132,7 +130,6 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       _editando = false;
     });
   }
-
   Future<bool> _confirmarCambios(String name) async {
     final bool? resultado = await showDialog<bool>(
       context: context,
@@ -215,10 +212,8 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
         ),
       ),
     );
-
     return resultado == true;
   }
-
   Future<void> _guardar() async {
     final nombre = nombreController.text.trim();
     final direccion = direccionController.text.trim();
@@ -255,7 +250,6 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       _nombreOriginal = nombre;
       _direccionOriginal = direccion;
       _telefonoOriginal = telefono;
-
       setState(() {
         _logoUrl = logoFinal;
         _nuevoLogo = null;
@@ -264,31 +258,74 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
         _editando = false;
         _cargando = false;
       });
-
       _mostrarMensaje(
         'Sucursal actualizada correctamente.',
         exito: true,
       );
     } catch (e) {
       if (!mounted) return;
-
       setState(() => _cargando = false);
       _mostrarMensaje('Error al guardar los cambios: $e');
     }
   }
-
   Future<void> _cambiarLogo() async {
     if (!_editando) return;
+    if (!_puedeUsarCamara) {
+      await _seleccionarImagen(ImageSource.gallery);
+      return;
+    }
+    final ImageSource? origen = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Imagen de la sucursal',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: _textDark,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                leading:
+                    const Icon(Icons.photo_camera_outlined, color: _teal),
+                title: const Text('Tomar foto'),
+                onTap: () =>
+                    Navigator.pop(sheetContext, ImageSource.camera),
+              ),
+              ListTile(
+                leading:
+                    const Icon(Icons.photo_library_outlined, color: _teal),
+                title: const Text('Subir foto'),
+                onTap: () =>
+                    Navigator.pop(sheetContext, ImageSource.gallery),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (origen == null || !mounted) return;
+    await _seleccionarImagen(origen);
+  }
+  Future<void> _seleccionarImagen(ImageSource origen) async {
     try {
       final XFile? imagen = await _picker.pickImage(
-        source: ImageSource.gallery,
+        source: origen,
+        maxWidth: 1600,
+        maxHeight: 1600,
       );
       if (imagen == null || !mounted) return;
-      if (!imagen.name.toLowerCase().endsWith('.png')) {
-        _mostrarMensaje('Solo se permiten imágenes PNG.');
-        return;
-      }
-      final Uint8List bytes = await imagen.readAsBytes();
+      Uint8List bytes = await imagen.readAsBytes();
       if (!mounted) return;
       const pngSignature = <int>[
         0x89,
@@ -304,22 +341,45 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
           bytes.take(8).toList().toString() ==
               pngSignature.toString();
       if (!esPng) {
-        _mostrarMensaje(
-          'El archivo seleccionado no es un PNG válido.',
-        );
-        return;
+        try {
+          bytes = await _aPng(bytes);
+        } catch (_) {
+          _mostrarMensaje('El archivo seleccionado no es una imagen válida.');
+          return;
+        }
       }
-
+      if (!mounted) return;
+      final XFile imagenFinal = XFile.fromData(
+        bytes,
+        name: 'sucursal.png',
+        mimeType: 'image/png',
+      );
       setState(() {
-        _nuevoLogo = imagen;
+        _nuevoLogo = imagenFinal;
         _nuevoLogoBytes = bytes;
         _quitarLogo = false;
       });
     } catch (e) {
-      _mostrarMensaje('Error al seleccionar la imagen: $e');
+      if (!mounted) return;
+      _mostrarMensaje(
+        origen == ImageSource.camera
+            ? 'No se pudo abrir la cámara.'
+            : 'No se pudo seleccionar la imagen.',
+      );
     }
   }
-
+  Future<Uint8List> _aPng(Uint8List bytes) async {
+    final ui.Codec codec = await ui.instantiateImageCodec(bytes);
+    final ui.FrameInfo frame = await codec.getNextFrame();
+    final ByteData? data =
+        await frame.image.toByteData(format: ui.ImageByteFormat.png);
+    frame.image.dispose();
+    codec.dispose();
+    if (data == null) {
+      throw Exception('No se pudo convertir la imagen.');
+    }
+    return data.buffer.asUint8List();
+  }
   void _eliminarLogo() {
     setState(() {
       _quitarLogo = true;
@@ -327,13 +387,11 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       _nuevoLogoBytes = null;
     });
   }
-
   void _mostrarMensaje(
     String mensaje, {
     bool exito = false,
   }) {
     if (!mounted) return;
-
     setState(() {
       _mensajeGeneral = mensaje;
       _mensajeExito = exito;
@@ -346,8 +404,6 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
         curve: Curves.easeOut,
       );
     }
-
-
     Future.delayed(const Duration(seconds: 3), () {
       if (!mounted) return;
       if (_mensajeGeneral == mensaje) {
@@ -355,7 +411,6 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       }
     });
   }
-
     Widget _mensaje() {
     if (!_mostrandoMensajeGeneral) {
       return const SizedBox.shrink();
@@ -398,7 +453,6 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       ),
     );
   }
-
   Widget _iconoSinImagen() {
     return const Center(
       child: Column(
@@ -423,11 +477,10 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       ),
     );
   }
-
   Widget _imagenLogo(
     String logo,
     Widget vacio, {
-    BoxFit fit = BoxFit.cover,
+   BoxFit fit = BoxFit.contain,
   }) {
     final String valor = logo.trim();
     if (valor.isEmpty) return vacio;
@@ -446,7 +499,6 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
         return vacio;
       }
     }
-
     return Image.network(
       valor,
       fit: fit,
@@ -456,11 +508,9 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       errorBuilder: (_, _, _) => vacio,
     );
   }
-
   bool get _tieneLogo =>
       !_quitarLogo &&
       (_nuevoLogoBytes != null || _logoUrl.trim().isNotEmpty);
-
   Widget _logoEncabezado() {
     final Widget contenido = !_tieneLogo
         ? _iconoSinImagen()
@@ -469,24 +519,22 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
                 _nuevoLogoBytes!,
                 width: double.infinity,
                 height: double.infinity,
-                fit: BoxFit.cover,
+                fit: BoxFit.contain,
                 gaplessPlayback: true,
               )
             : _imagenLogo(_logoUrl, _iconoSinImagen());
-
     return Container(
       width: 120,
       height: 90,
       decoration: BoxDecoration(
-        color: const Color(0xFFF7F8F9),
+        color: Colors.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: _borderGrey),
       ),
       clipBehavior: Clip.antiAlias,
-      child: contenido,
+      child: Padding(padding: const EdgeInsets.all(8), child: contenido),
     );
   }
-
   Widget _campo({
     required String titulo,
     required TextEditingController controller,
@@ -548,14 +596,13 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       ],
     );
   }
-
 Widget _campoLogo() {
   final Widget imagen = !_tieneLogo
       ? _iconoSinImagen()
       : _nuevoLogoBytes != null
           ? Image.memory(
               _nuevoLogoBytes!,
-              fit: BoxFit.cover,
+              fit: BoxFit.contain,
               width: double.infinity,
               height: double.infinity,
               gaplessPlayback: true,
@@ -587,7 +634,7 @@ Widget _campoLogo() {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Positioned.fill(child: imagen),
+                Positioned.fill(child: Padding(padding: const EdgeInsets.all(12), child: imagen)),
                 if (_editando && _tieneLogo)
                   Positioned.fill(
                     child: Material(
@@ -639,7 +686,7 @@ Widget _campoLogo() {
                               ),
                               SizedBox(width: 8),
                               Text(
-                                'Agregar imagen PNG',
+                                'Agregar imagen',
                                 style: TextStyle(
                                   color: Colors.white,
                                   fontSize: 13,
@@ -657,30 +704,9 @@ Widget _campoLogo() {
           ),
         ),
       ),
-      if (!_tieneLogo) ...[
-        const SizedBox(height: 8),
-        const Row(
-          children: [
-            Icon(
-              Icons.info_outline,
-              size: 15,
-              color: Color(0xFF757575),
-            ),
-            SizedBox(width: 6),
-            Text(
-              'Formato permitido: PNG',
-              style: TextStyle(
-                color: Color(0xFF757575),
-                fontSize: 12,
-              ),
-            ),
-          ],
-        ),
-      ],
     ],
   );
 }
-
   Widget _encabezado(bool esMovil) {
     return Column(
       children: [
@@ -734,7 +760,6 @@ Widget _campoLogo() {
       ],
     );
   }
-
   Widget _formularioDesktop() {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -769,7 +794,6 @@ Widget _campoLogo() {
       ],
     );
   }
-
   Widget _formularioMovil() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -793,12 +817,10 @@ Widget _campoLogo() {
       ],
     );
   }
-
   @override
   Widget build(BuildContext context) {
     final ancho = MediaQuery.of(context).size.width;
     final esMovil = ancho < 700;
-
     return Material(
       color: Colors.white,
       child: _cargando
@@ -937,7 +959,6 @@ class _BordeDiscontinuo extends CustomPainter {
     required this.color,
     this.radio = 9,
   });
-
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
@@ -969,7 +990,6 @@ class _BordeDiscontinuo extends CustomPainter {
       }
     }
   }
-
   @override
   bool shouldRepaint(covariant _BordeDiscontinuo oldDelegate) {
     return oldDelegate.color != color ||

@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/app_header.dart';
+import '../../widgets/search.dart';
 import 'sale_screen.dart';
 import 'sales_comparison_screen.dart';
 import 'sale_detail_screen.dart';
@@ -13,22 +14,6 @@ const Color _green = Color(0xFF188038);
 const Color _red = Color(0xFFF4512A);
 const Color _dark = Color(0xFF212121);
 const Color _muted = Color(0xFF757575);
-
-Future<Map<String, String>> saleNames(String collection, List<String> fields) async {
-  final snapshot = await FirebaseFirestore.instance.collection(collection).get();
-  final names = <String, String>{};
-  for (final doc in snapshot.docs) {
-    final data = doc.data();
-    for (final key in fields) {
-      final value = data[key]?.toString().trim() ?? '';
-      if (value.isNotEmpty) {
-        names[doc.id] = value;
-        break;
-      }
-    }
-  }
-  return names;
-}
 
 String saleBranchId(Map<String, dynamic> data) {
   for (final key in ['id_branch', 'branch_id', 'id_branches', 'branchId']) {
@@ -42,6 +27,29 @@ double saleNumber(dynamic value) {
   if (value is num) return value.toDouble();
   if (value == null) return 0;
   return double.tryParse(value.toString().replaceAll(',', '').replaceAll('\$', '').trim()) ?? 0;
+}
+
+int saleTotalCents(Map<String, dynamic> data) {
+  final stored = data['total_sale'];
+  if (stored != null) {
+    final amount = saleNumber(stored);
+    if (amount.isFinite) return (amount * 100).round();
+  }
+  final products = data['products'];
+  if (products is! List) return 0;
+  var cents = 0;
+  for (final item in products.whereType<Map>()) {
+    final net = item['subtotal_product'] ?? item['total_detailSale'] ?? item['subtotal'];
+    final gross = item['subtotal_before_discount'] != null
+        ? saleNumber(item['subtotal_before_discount'])
+        : saleNumber(item['quantity_product']) *
+            saleNumber(item['unitPrince_product'] ?? item['unitPrice_product']);
+    final amount = net != null
+        ? saleNumber(net)
+        : gross - saleNumber(item['discount_amount']);
+    if (amount.isFinite) cents += (amount * 100).round();
+  }
+  return cents;
 }
 
 DateTime? saleDate(dynamic value) {
@@ -98,7 +106,6 @@ void _showSaleAlert(BuildContext context, String message, {bool error = true}) {
     entry.dispose();
   });
 }
-
 class SaleHistoryScreen extends StatefulWidget {
   final Set<String>? allowedBranchIds;
   const SaleHistoryScreen({
@@ -108,7 +115,6 @@ class SaleHistoryScreen extends StatefulWidget {
   @override
   State<SaleHistoryScreen> createState() => _SaleHistoryScreenState();
 }
-
 class _SaleHistoryScreenState extends State<SaleHistoryScreen> {
   String saleSellerId(Map<String, dynamic> data) {
     for (final key in [
@@ -128,6 +134,7 @@ class _SaleHistoryScreenState extends State<SaleHistoryScreen> {
     return '';
   }
   String _search = '';
+  final _searchCtrl = TextEditingController();
   String _period = 'Este mes';
   String _selectedBranch = '';
   DateTime? _from;
@@ -140,7 +147,7 @@ class _SaleHistoryScreenState extends State<SaleHistoryScreen> {
   OverlayEntry? _paymentOverlay;
   final GlobalKey _branchMenuKey = GlobalKey();
   OverlayEntry? _branchOverlay;
-  static const int _pageSize = 5;
+  static const int _pageSize = 25;
   String get _role =>
       (Session.user?.roleUser ?? '').trim().toLowerCase();
   bool get _admin => _role == 'administrador';
@@ -193,24 +200,51 @@ bool _canSeeSale(Map<String, dynamic> data) {
   @override
   void initState() {
     super.initState();
-    _changePeriod('Este mes', notify: false);
+    if (!_employee) _changePeriod('Este mes', notify: false);
     _loadBranches();
     _loadSaleReferences();
   }
 
-  Future<void> _loadBranches() async {
-    try {
-      final names = await saleNames(
-        'branches',
-        ['name_branches', 'branch_name', 'name_branch', 'name'],
-      );
-      if (!mounted) return;
-      setState(() => _branchNames = names);
-    } catch (error) {
-      debugPrint('Error al cargar sucursales: $error');
+ Future<void> _loadBranches() async {
+  try {
+    final snapshot = await FirebaseFirestore.instance
+        .collection('branches')
+        .where('branch_status', isEqualTo: true)
+        .get();
+    final allowed = _authorizedBranches;
+    final names = <String, String>{};
+    for (final doc in snapshot.docs) {
+      if (allowed != null && !allowed.contains(doc.id)) {
+        continue;
+      }
+      final data = doc.data();
+      final name = [
+        'name_branches',
+        'branch_name',
+        'name_branch',
+        'name',
+      ]
+          .map((field) => data[field]?.toString().trim() ?? '')
+          .firstWhere(
+            (value) => value.isNotEmpty,
+            orElse: () => '',
+          );
+      if (name.isNotEmpty) {
+        names[doc.id] = name;
+      }
     }
+    if (!mounted) return;
+    setState(() {
+      _branchNames = names;
+      if (_selectedBranch.isNotEmpty &&
+          !_branchNames.containsKey(_selectedBranch)) {
+        _selectedBranch = '';
+      }
+    });
+  } catch (error) {
+    debugPrint('Error al cargar sucursales activas: $error');
   }
-
+}
   Future<void> _loadSaleReferences() async {
     try {
       final snapshot = await FirebaseFirestore.instance
@@ -234,7 +268,8 @@ bool _canSeeSale(Map<String, dynamic> data) {
       if (value is List) {
         for (final item in value) { add(item); }
       } else if (value is Map) {
-        for (final key in ['payment_methods_name', 'name', 'method_name', 'payment_method_name', 'payment_method_id', 'id']) {
+        for (final key in ['payment_methods_name', 'name', 'method_name', 
+        'payment_method_name', 'payment_method_id', 'id']) {
           if (value[key] != null) { add(value[key]); return; }
         }
       } else {
@@ -244,7 +279,9 @@ bool _canSeeSale(Map<String, dynamic> data) {
         if (!names.contains(name)) names.add(name);
       }
     }
-    for (final key in ['payment_methods', 'payment_method', 'payment_method_name', 'payment_methods_name', 'payment_method_id', 'paymentMethod', 'paymentMethods', 'payment_type', 'payment_type_name']) {
+    for (final key in ['payment_methods', 'payment_method', 'payment_method_name', 
+    'payment_methods_name', 'payment_method_id', 'paymentMethod', 
+    'paymentMethods', 'payment_type', 'payment_type_name']) {
       if (data[key] != null) { add(data[key]); if (names.isNotEmpty) break; }
     }
     return names.isEmpty ? 'No registrada' : names.join(' + ');
@@ -262,6 +299,9 @@ bool _canSeeSale(Map<String, dynamic> data) {
       } else if (value == 'Esta semana') {
         _from = today.subtract(Duration(days: today.weekday - 1));
         _to = today.add(Duration(days: 7 - today.weekday));
+      } else if (value == 'Este año') {
+        _from = DateTime(now.year, 1, 1);
+        _to = DateTime(now.year, 12, 31);
       } else {
         _from = DateTime(now.year, now.month, 1);
         _to = DateTime(now.year, now.month + 1, 0);
@@ -332,16 +372,28 @@ bool _canSeeSale(Map<String, dynamic> data) {
     );
   }
 
-  void _openNewSale() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => SaveScreen(
-          allowedBranchIds: _authorizedBranches,
-        ),
-      ),
-    );
+  Future<void> _returnToSales() async {
+    if (!_employee) return;
+    if (await Navigator.of(context).maybePop()) return;
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(MaterialPageRoute(
+      builder: (_) => SaveScreen(allowedBranchIds: _authorizedBranches),
+    ));
   }
+
+  Widget _backButton() => Align(
+    alignment: Alignment.centerLeft,
+    child: TextButton.icon(
+      onPressed: _returnToSales,
+      icon: const Icon(Icons.arrow_back, size: 20),
+      label: const Text('Regresar', style: TextStyle(fontWeight: FontWeight.w700)),
+      style: TextButton.styleFrom(
+        foregroundColor: _accent,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+    ),
+  );
 
   void _openDetails(String saleId) {
     showDialog<void>(
@@ -548,6 +600,7 @@ void _openBranchMenu(
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     _closePaymentMethods();
     _closeBranchMenu();
     super.dispose();
@@ -632,9 +685,7 @@ void _openBranchMenu(
     final color = canceled ? _red : _green;
     final branchId = saleBranchId(data);
     final branchName = _branchNames[branchId] ?? 'Sucursal';
-    final products = data['products'];
-    final count = products is List ? products.length : 0;
-    final total = '\$${_formatTotal(saleNumber(data['total_sale']))}';
+    final total = '\$${_formatTotal(saleTotalCents(data) / 100)}';
     final paymentName = _salePaymentName(data);
     final date = saleDate(data['sale_data']);
     final dateText = date == null
@@ -699,32 +750,31 @@ void _openBranchMenu(
         ),
       ],
     );
-    final printButton = SizedBox(
-      width: 46,
-      height: 46,
-      child: IconButton(
-        onPressed: () => SaleTicket.show(
-          context,
-          saleId: doc.id,
-        ),
-        icon: const Icon(
-          Icons.print_outlined,
-          size: 21,
-          color: _accent,
-        ),
-        style: IconButton.styleFrom(
-          padding: EdgeInsets.zero,
-          backgroundColor: _accent.withValues(alpha: 0.10),
-          side: const BorderSide(
-            color: _accent,
-            width: 1.5,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
+   final printButton = InkWell(
+  borderRadius: BorderRadius.circular(12),
+  onTap: () => SaleTicket.printNow(
+    context,
+    saleId: doc.id,
+    sale: data,
+  ),
+  child: Container(
+    width: 38,
+    height: 36,
+    decoration: BoxDecoration(
+      color: _accent.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(
+        color: _accent,
+        width: 1.5,
       ),
-    );
+    ),
+    child: const Icon(
+      Icons.print_outlined,
+      color: _accent,
+      size: 20,
+    ),
+  ),
+);
     final detailsButton = TextButton(
       onPressed: openDetails,
       style: TextButton.styleFrom(
@@ -827,11 +877,7 @@ void _openBranchMenu(
                               ),
                               Expanded(
                                 flex: 2,
-                                child: Column(children: [
-                                  info('Productos', '$count'),
-                                  const SizedBox(height: 12),
-                                  Center(child: printButton),
-                                ]),
+                                child: Center(child: printButton),
                               ),
                             ],
                           ),
@@ -863,7 +909,6 @@ void _openBranchMenu(
                     children: [
                       info('Fecha', dateText),
                       info('Hora', timeText),
-                      info('Productos', '$count'),
                       info('Forma de pago', paymentName),
                       info('Total de la compra', total),
                       ?status,
@@ -883,7 +928,6 @@ void _openBranchMenu(
                     children: [
                       Expanded(flex: 18, child: info('Fecha', dateText)),
                       Expanded(flex: 15, child: info('Hora', timeText)),
-                      Expanded(flex: 14, child: info('Productos', '$count')),
                       Expanded(flex: 27, child: info('Total de la compra', total)),
                       Expanded(flex: 26, child: info('Forma de pago', paymentName)),
                     ],
@@ -925,7 +969,7 @@ void _openBranchMenu(
             borderRadius: BorderRadius.circular(13),
           ),
           child: Row(
-            children: ['Hoy', 'Esta semana', 'Este mes'].map((value) {
+            children: ['Hoy', 'Esta semana', 'Este mes', 'Este año'].map((value) {
               final selected = _period == value;
               return Expanded(
                 child: InkWell(
@@ -1114,7 +1158,6 @@ Widget _branchSelector(
   );
 }
 
-
   Widget _compareButton() {
     return SizedBox(
       height: 48,
@@ -1144,33 +1187,6 @@ Widget _branchSelector(
     );
   }
 
-  Widget _newSaleButton() {
-    return SizedBox(
-      height: 48,
-      child: OutlinedButton(
-        onPressed: _openNewSale,
-        style: OutlinedButton.styleFrom(
-          backgroundColor: _accent.withValues(alpha: 0.12),
-          foregroundColor: _dark,
-          side: const BorderSide(color: _accent, width: 1.5),
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        child: const FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            'Registrar venta',
-            maxLines: 1,
-            softWrap: false,
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _pageButton(
     String label, {
     bool selected = false,
@@ -1182,7 +1198,7 @@ Widget _branchSelector(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        width: 36,
+        width: selected ? 54 : 36,
         height: 36,
         alignment: Alignment.center,
         decoration: BoxDecoration(
@@ -1206,7 +1222,13 @@ Widget _branchSelector(
                     : Icons.chevron_right_rounded,
                 color: onTap == null ? Colors.black26 : _dark,
               )
-            : Text(
+            : selected
+                ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.bold))),
+                    const Icon(Icons.keyboard_arrow_down_rounded, color: _accent, size: 16),
+                  ])
+                : Text(
                 label,
                 style: TextStyle(
                   fontWeight: selected
@@ -1218,58 +1240,139 @@ Widget _branchSelector(
     );
   }
 
-  Widget _pagination(
-    int total,
-    int pages,
-    int page,
-    int count,
-  ) {
-    final compact = MediaQuery.sizeOf(context).width < 550;
-    final maxVisible = compact ? 3 : 5;
-    final first = (page - 2)
-        .clamp(0, pages > maxVisible ? pages - maxVisible : 0)
-        .toInt();
-    final last = (first + maxVisible) < pages ? first + maxVisible : pages;
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            total == 0
-                ? 'Mostrando 0 ventas'
-                : 'Mostrando ${page * _pageSize + 1} - '
-                    '${page * _pageSize + count} de $total ventas',
-            style: const TextStyle(
-              color: _muted,
-              fontSize: 12,
+  Future<void> _selectPage(BuildContext anchor, int pages, int page) async {
+    if (pages == 0) return;
+    final button = anchor.findRenderObject();
+    final overlay = Navigator.of(anchor, rootNavigator: true).overlay?.context.findRenderObject();
+    if (button is! RenderBox || overlay is! RenderBox) return;
+    final position = button.localToGlobal(Offset.zero, ancestor: overlay);
+    final width = (overlay.size.width - 24).clamp(0.0, 210.0).toDouble();
+    final left = position.dx.clamp(12.0, overlay.size.width - width - 12).toDouble();
+    final height = (70.0 + pages * 42.0).clamp(112.0, 300.0).toDouble();
+    final top = (position.dy - height - 6).clamp(12.0, overlay.size.height - height - 12).toDouble();
+    final selected = await showGeneralDialog<int>(
+      context: anchor,
+      useRootNavigator: true,
+      barrierDismissible: true,
+      barrierLabel: 'Cerrar selector de página',
+      barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 100),
+      pageBuilder: (dialogContext, _, _) {
+        String search = '';
+        return Stack(children: [
+          Positioned(left: left, top: top, width: width, height: height,
+            child: Material(
+              color: Colors.white,
+              elevation: 7,
+              shadowColor: Colors.black26,
+              borderRadius: BorderRadius.circular(14),
+              clipBehavior: Clip.antiAlias,
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  border: Border.all(color: _accent, width: 1.2),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: StatefulBuilder(builder: (context, update) {
+                  final matches = search.isEmpty ? null : List<int>.generate(pages, (i) => i + 1)
+                      .where((n) => '$n'.contains(search)).toList();
+                  return Column(children: [
+                    SizedBox(height: 40, child: TextField(
+                      keyboardType: TextInputType.number,
+                      cursorColor: _accent,
+                      onChanged: (value) => update(() => search = value.trim()),
+                      decoration: InputDecoration(
+                        hintText: 'Buscar página...',
+                        hintStyle: const TextStyle(fontSize: 13),
+                        prefixIcon: const Icon(Icons.search, color: _accent, size: 19),
+                        contentPadding: EdgeInsets.zero,
+                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), 
+                        borderSide: const BorderSide(color: _borderGrey)),
+                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), 
+                        borderSide: const BorderSide(color: _accent)),
+                      ),
+                    )),
+                    const SizedBox(height: 4),
+                    Expanded(child: matches != null && matches.isEmpty
+                      ? const Center(child: Text('Sin resultados'))
+                      : ListView.builder(
+                        padding: EdgeInsets.zero,
+                        itemCount: matches?.length ?? pages,
+                        itemBuilder: (context, index) {
+                          final number = matches?[index] ?? index + 1;
+                          final active = number == page + 1;
+                          return InkWell(
+                            onTap: () => Navigator.of(dialogContext, rootNavigator: true).pop(number - 1),
+                            child: SizedBox(height: 42, child: Row(children: [
+                              Icon(active ? Icons.check_circle : Icons.radio_button_unchecked,
+                                color: active ? _accent : _borderGrey, size: 25),
+                              const SizedBox(width: 10),
+                              Text('$number', style: const TextStyle(fontSize: 14)),
+                            ])),
+                          );
+                        },
+                      )),
+                  ]);
+                }),
+              ),
             ),
           ),
-        ),
-        _pageButton(
-          '‹',
-          onTap: page > 0
-              ? () => setState(() => _page = page - 1)
-              : null,
-        ),
-        for (var i = first; i < last; i++) ...[
-          const SizedBox(width: 5),
-          _pageButton(
-            '${i + 1}',
-            selected: i == page,
-            onTap: () => setState(() => _page = i),
-          ),
-        ],
-        const SizedBox(width: 5),
-        _pageButton(
-          '›',
-          onTap: page + 1 < pages
-              ? () => setState(() => _page = page + 1)
-              : null,
-        ),
-      ],
+        ]);
+      },
+    );
+    if (mounted && selected != null) setState(() => _page = selected);
+  }
+
+  Widget _pagination(int total, int pages, int page, int count) {
+    const maxVisible = 5;
+    final first = (page - 2).clamp(0, pages > maxVisible ? pages - maxVisible : 0).toInt();
+    final last = (first + maxVisible).clamp(0, pages).toInt();
+    void go(int target) => setState(() => _page = target);
+    final summary = Text(
+      total == 0 ? 'Mostrando 0 ventas' : 
+      'Mostrando ${page * _pageSize + 1} - ${page * _pageSize + count} de $total ventas',
+      style: const TextStyle(color: _muted, fontSize: 14),
+    );
+    final controls = Row(mainAxisSize: MainAxisSize.min, children: [
+      _pageButton('‹', onTap: page > 0 ? () => go(page - 1) : null),
+      for (var i = first; i < last; i++)
+        Padding(padding: const EdgeInsets.only(left: 4), child: Builder(builder: (anchor) =>
+          _pageButton('${i + 1}', selected: i == page,
+            onTap: i == page ? () => _selectPage(anchor, pages, page) : () => go(i)))),
+      const SizedBox(width: 4),
+      _pageButton('›', onTap: page + 1 < pages ? () => go(page + 1) : null),
+    ]);
+    return LayoutBuilder(builder: (context, constraints) {
+      if (constraints.maxWidth < 550) {
+        return Column(mainAxisSize: MainAxisSize.min, children: [
+          summary, const SizedBox(height: 8), controls,
+        ]);
+      }
+      return Row(children: [summary, const Spacer(), controls]);
+    });
+  }
+
+  Widget _employeeHistory() {
+    final userId = Session.user?.idUser ?? '';
+    if (userId.isEmpty) return const Center(child: Text('Usuario no identificado.'));
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance.collection('cash_closures')
+          .where('id_users', isEqualTo: userId)
+          .where('status_closing', isEqualTo: false).snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Text('Error al consultar caja: ${snapshot.error}'));
+        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(color: _accent));
+        final closures = snapshot.data!.docs.where((doc) =>
+            _canSeeBranch(saleBranchId(doc.data()))).toList();
+        closures.sort((a, b) => (saleDate(b.data()['opening_date']) ?? DateTime(1970))
+            .compareTo(saleDate(a.data()['opening_date']) ?? DateTime(1970)));
+        if (closures.isEmpty) return const Center(child: Text('No tienes una caja abierta.'));
+        return _historyView(closureId: closures.first.id, closureBranch: saleBranchId(closures.first.data()));
+      },
     );
   }
 
-  Widget _historyView() {
+  Widget _historyView({String? closureId, String? closureBranch}) {
     final allowed = _authorizedBranches;
     if (allowed != null && allowed.isEmpty) {
       return const Center(
@@ -1278,10 +1381,21 @@ Widget _branchSelector(
         ),
       );
     }
+    Query<Map<String, dynamic>> query = FirebaseFirestore.instance.collection('sales');
+    if (_employee) {
+      query = query.where('id_cash_closures', isEqualTo: closureId)
+          .where('id_users', isEqualTo: Session.user!.idUser)
+          .where('id_branch', isEqualTo: closureBranch);
+    }
+    if (_from != null) {
+      query = query.where('sale_data', isGreaterThanOrEqualTo: Timestamp.fromDate(_from!));
+    }
+    if (_to != null) {
+      final end = DateTime(_to!.year, _to!.month, _to!.day + 1);
+      query = query.where('sale_data', isLessThan: Timestamp.fromDate(end));
+    }
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('sales')
-          .snapshots(),
+      stream: query.snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Center(
@@ -1295,26 +1409,7 @@ Widget _branchSelector(
             child: CircularProgressIndicator(color: _accent),
           );
         }
-       final authorizedDocs = snapshot.data!.docs.where((doc) {
-          final data = doc.data();
-          final sellerId = saleSellerId(data);
-          final branchId = saleBranchId(data);
-          final currentUserId = Session.user?.idUser ?? '';
-          final date = saleDate(data['sale_data']);
-          if (_employee) {
-            debugPrint('========== REVISIÓN DE VENTA ==========');
-            debugPrint('Venta: ${doc.id}');
-            debugPrint('Usuario actual: $currentUserId');
-            debugPrint('Vendedor registrado: $sellerId');
-            debugPrint('Sucursal de venta: $branchId');
-            debugPrint('Sucursales asignadas: $_assignedBranches');
-            debugPrint('Fecha de venta: $date');
-            debugPrint('Coincide vendedor: ${sellerId == currentUserId}');
-            debugPrint('Sucursal autorizada: ${_canSeeBranch(branchId)}');
-            debugPrint('=======================================');
-          }
-          return _canSeeSale(data);
-        }).toList();
+        final authorizedDocs = snapshot.data!.docs.where((doc) => _canSeeSale(doc.data())).toList();
         final branchIds = authorizedDocs
             .map((doc) => saleBranchId(doc.data()))
             .toSet();
@@ -1347,7 +1442,7 @@ Widget _branchSelector(
           }
           if (_to != null &&
               !date.isBefore(
-                _to!.add(const Duration(days: 1)),
+                DateTime(_to!.year, _to!.month, _to!.day + 1),
               )) {
             return false;
           }
@@ -1377,22 +1472,23 @@ Widget _branchSelector(
         final active = docs
             .where((doc) => doc.data()['sale_status'] != false)
             .toList();
-        final canceled = docs.length - active.length;
-        final periodTotal = active.fold<double>( 0,
-            (total, doc) => total + saleNumber(doc.data()['total_sale']),
-          );
-        final periodLabel = _period == 'Hoy' ? 'de hoy'
+        final totalDocs = _employee
+            ? authorizedDocs.where((doc) => doc.data()['sale_status'] == true)
+            : active;
+        final periodTotal = totalDocs.fold<int>(0,
+            (total, doc) => total + saleTotalCents(doc.data()),
+          ) / 100;
+        final periodLabel = _employee ? 'de tu caja abierta' : _period == 'Hoy' ? 'de hoy'
             : _period == 'Esta semana' ? 'de esta semana'
             : _period == 'Este mes' ? 'de este mes'
+            : _period == 'Este año' ? 'de este año'
             : 'del periodo seleccionado';
         final filteredDocs = docs.where((doc) {
           final canceledSale = doc.data()['sale_status'] == false;
           if (_cardFilter == 'realizadas') return !canceledSale;
-          if (_cardFilter == 'canceladas') return canceledSale;
           if (_cardFilter == 'total') return !canceledSale;
           return true;
         }).toList();
-
         void selectCard(String filter) {
           setState(() {
             _cardFilter = _cardFilter == filter ? 'ninguna' : filter;
@@ -1437,7 +1533,7 @@ Widget _branchSelector(
                             ? 'Consulta las ventas de todas las sucursales.'
                             : _supervisor
                                 ? 'Consulta las ventas de tus sucursales asignadas.'
-                                : 'Consulta únicamente las ventas que registraste en tu sucursal.',
+                                : 'Consulta las ventas de tu caja abierta.',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontSize: 14,
@@ -1445,148 +1541,58 @@ Widget _branchSelector(
                         ),
                       ),
                       const SizedBox(height: 14),
-                      SizedBox(
+                      Search(
+                        controller: _searchCtrl,
+                        hintText: 'Buscar por folio, sucursal o producto...',
+                        primaryColor: _accent,
+                        backgroundColor: const Color(0xFFF8F8F8),
+                        borderColor: _borderGrey,
                         height: 48,
-                        child: TextField(
-                          onChanged: (value) {
-                            setState(() {
-                              _search = value;
-                              _page = 0;
-                            });
-                          },
-                          cursorColor: _accent,
-                          decoration: InputDecoration(
-                            hintText:
-                                'Buscar por folio, sucursal o producto...',
-                            prefixIcon: const Icon(
-                              Icons.search,
-                              color: _accent,
-                            ),
-                            filled: true,
-                            fillColor: const Color(0xFFF8F8F8),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius:
-                                  BorderRadius.circular(28),
-                              borderSide: const BorderSide(
-                                color: _borderGrey,
-                              ),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius:
-                                  BorderRadius.circular(28),
-                              borderSide: const BorderSide(
-                                color: _accent,
-                                width: 1.5,
-                              ),
-                            ),
-                          ),
-                        ),
+                        borderRadius: 28,
+                        fontSize: 15,
+                        hintFontSize: 14,
+                        onChanged: (value) {
+                          setState(() {
+                            _search = value;
+                            _page = 0;
+                          });
+                        },
                       ),
                       const SizedBox(height: 14),
-                      LayoutBuilder(
+                      if (!_employee) LayoutBuilder(
                         builder: (context, box) {
-                          final compact = box.maxWidth < 1070;
                           final period = _periodSelector();
-                          final from = _dateField(
-                            'Desde',
-                            _from,
-                            true,
-                          );
-                          final to = _dateField(
-                            'Hasta',
-                            _to,
-                            false,
-                          );
+                          final from = _dateField('Desde', _from, true);
+                          final to = _dateField('Hasta', _to, false);
                           final payments = _paymentButton();
-                          final compare = _compareButton();
-                          final create = _newSaleButton();
-                          if (compact) {
-                            return Column(
-                              children: [
-                                period,
+                          final branch = _branchSelector(branchValue, branchOptions);
+                          if (box.maxWidth < 1070) {
+                            return Column(children: [
+                              period,
+                              const SizedBox(height: 12),
+                              Row(children: [Expanded(child: from),
+                               const SizedBox(width: 10), Expanded(child: to)]),
+                              const SizedBox(height: 12),
+                              Row(children: [Expanded(child: payments), 
+                              const SizedBox(width: 10), Expanded(child: branch)]),
+                              if (_admin) ...[
                                 const SizedBox(height: 12),
-                                Row(
-                                  children: [
-                                    Expanded(child: from),
-                                    const SizedBox(width: 10),
-                                    Expanded(child: to),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                if (box.maxWidth < 550) ...[
-                                  if (_admin || _supervisor || !_employee) ...[
-                                    Row(
-                                      crossAxisAlignment: CrossAxisAlignment.end,
-                                      children: [
-                                        if (_admin || _supervisor)
-                                          Expanded(child: payments),
-                                        if ((_admin || _supervisor) && !_employee)
-                                          const SizedBox(width: 10),
-                                        if (!_employee)
-                                          Expanded(child: _branchSelector(branchValue, branchOptions)),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 12),
-                                  ],
-                                ] else ...[
-                                  if (_admin || _supervisor) ...[
-                                    payments,
-                                    const SizedBox(height: 12),
-                                  ],
-                                  if (!_employee) ...[
-                                    _branchSelector(branchValue, branchOptions),
-                                    const SizedBox(height: 12),
-                                  ],
-                                ],
-                                Row(
-                                children: [
-                                  if (_admin) ...[
-                                    Expanded(child: compare),
-                                    const SizedBox(width: 10),
-                                  ],
-                                  Expanded(child: create),
-                                ],
-                              ),
+                                SizedBox(width: double.infinity, child: _compareButton()),
                               ],
-                            );
+                            ]);
                           }
-                          return Row(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.end,
-                            children: [
-                              Expanded(flex: 20, child: period),
-                              const SizedBox(width: 12),
-                              Expanded(flex: 11, child: from),
-                              const SizedBox(width: 10),
-                              Expanded(flex: 11, child: to),
-                              if (_admin || _supervisor) ...[
-                                const SizedBox(width: 10),
-                                Expanded(flex: 10, child: payments),
-                              ],
-                              if (!_employee) ...[
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  flex: 15,
-                                  child: _branchSelector(
-                                    branchValue,
-                                    branchOptions,
-                                  ),
-                                ),
-                              ],
-                                if (_admin) ...[
-                                  const SizedBox(width: 10),
-                                  SizedBox(
-                                    width: 150,
-                                    child: compare,
-                                  ),
-                                ],
-                              const SizedBox(width: 10),
-                              SizedBox(
-                                width: 100,
-                                child: create,
-                              ),
-                            ],
-                          );
+                          return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                            Expanded(flex: 20, child: period),
+                            const SizedBox(width: 12),
+                            Expanded(flex: 11, child: from),
+                            const SizedBox(width: 10),
+                            Expanded(flex: 11, child: to),
+                            const SizedBox(width: 10),
+                            Expanded(flex: 10, child: payments),
+                            const SizedBox(width: 10),
+                            Expanded(flex: 15, child: branch),
+                            if (_admin) ...[const SizedBox(width: 10), SizedBox(width: 150, child: _compareButton())],
+                          ]);
                         },
                       ),
                       const SizedBox(height: 20),
@@ -1594,10 +1600,8 @@ Widget _branchSelector(
                         builder: (context, box) {
                           final width = box.maxWidth;
                           final cardWidth = width >= 720
-                              ? (width - 36) / 4
-                              : width >= 300
-                                  ? (width - 12) / 2
-                                  : width;
+                              ? (width - 24) / 3
+                              : width;
                           return Wrap(
                             spacing: 12,
                             runSpacing: 12,
@@ -1608,7 +1612,7 @@ Widget _branchSelector(
                                   'Ventas registradas',
                                   '${docs.length}',
                                   const Color(0xFF1565C0),
-                                  'en el periodo',
+                                  _employee ? 'en tu caja abierta' : 'en el periodo',
                                   onTap: () => selectCard('todas'),
                                   selected: _cardFilter == 'todas',
                                 ),
@@ -1622,17 +1626,6 @@ Widget _branchSelector(
                                   'vigentes',
                                   onTap: () => selectCard('realizadas'),
                                   selected: _cardFilter == 'realizadas',
-                                ),
-                              ),
-                              SizedBox(
-                                width: cardWidth,
-                                child: _metric(
-                                  'Canceladas',
-                                  '$canceled',
-                                  _red,
-                                  'ventas canceladas',
-                                  onTap: () => selectCard('canceladas'),
-                                  selected: _cardFilter == 'canceladas',
                                 ),
                               ),
                               SizedBox(
@@ -1694,13 +1687,15 @@ Widget _branchSelector(
       body: SafeArea(
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 550 ? 12 : 20),
-          child: _historyView(),
+          child: Column(children: [
+            if (_employee) _backButton(),
+            Expanded(child: _employee ? _employeeHistory() : _historyView()),
+          ]),
         ),
       ),
     );
   }
 }
-
 class _PressableSaleCard extends StatefulWidget {
   final VoidCallback onTap;
   final Widget child;
@@ -1708,19 +1703,16 @@ class _PressableSaleCard extends StatefulWidget {
     required this.onTap,
     required this.child,
   });
-
   @override
   State<_PressableSaleCard> createState() =>
       _PressableSaleCardState();
 }
-
 class _PressableSaleCardState extends State<_PressableSaleCard> {
   bool _pressed = false;
   void _set(bool value) {
     if (_pressed == value) return;
     setState(() => _pressed = value);
   }
-
   @override
   Widget build(BuildContext context) {
     return Listener(
@@ -1754,17 +1746,13 @@ class _PressableSaleCardState extends State<_PressableSaleCard> {
     );
   }
 }
-
-
 class _BranchPaymentMethodsMenu extends StatefulWidget {
   final String branchId;
   final String branchName;
   const _BranchPaymentMethodsMenu({required this.branchId, required this.branchName});
-
   @override
   State<_BranchPaymentMethodsMenu> createState() => _BranchPaymentMethodsMenuState();
 }
-
 class _BranchPaymentMethodsMenuState extends State<_BranchPaymentMethodsMenu> {
   final TextEditingController _search = TextEditingController();
   String _query = '';
@@ -1781,7 +1769,8 @@ class _BranchPaymentMethodsMenuState extends State<_BranchPaymentMethodsMenu> {
   }
   void _message(String text) {
     if (!mounted) return;
-    _showSaleAlert(context, text, error: text.toLowerCase().contains('error') || text.toLowerCase().contains('existe') || text.toLowerCase().contains('escribe')); 
+    _showSaleAlert(context, text, error: text.toLowerCase()
+    .contains('error') || text.toLowerCase().contains('existe') || text.toLowerCase().contains('escribe')); 
   }
 
   Future<void> _toggle(String id, bool enable) async {
@@ -1803,38 +1792,41 @@ class _BranchPaymentMethodsMenuState extends State<_BranchPaymentMethodsMenu> {
     }
   }
 
-  Future<void> _create() async {
-    if (_creating) return;
-    final name = _search.text.trim();
-    if (name.isEmpty) return;
-    if (name.length > 60) {
-      _message('El nombre no puede superar los 60 caracteres.');
-      return;
-    }
-    setState(() => _creating = true);
-    try {
-      final existing = await _methods.get();
-      final duplicate = existing.docs.any((doc) =>
-          (doc.data()['payment_methods_name'] ?? '').toString().trim().toLowerCase() ==
-          name.toLowerCase());
-      if (duplicate) {
-        _message('Esta forma de pago ya existe.');
+    Future<void> _create() async {
+      if (_creating) return;
+      final input = _search.text.trim();
+      if (input.isEmpty) return;
+      final name = input[0].toUpperCase() + input.substring(1);
+      if (name.length > 60) {
+        _message('El nombre no puede superar los 60 caracteres.');
         return;
       }
-      await _methods.add({
-        'payment_methods_name': name,
-        'payment_methods_status': true,
-      });
-      if (!mounted) return;
-      _search.clear();
-      setState(() => _query = '');
-      _message('Forma de pago "$name" creada.');
-    } catch (e) {
-      _message('No se pudo crear la forma de pago: $e');
-    } finally {
-      if (mounted) setState(() => _creating = false);
+      setState(() => _creating = true);
+      try {
+        final existing = await _methods.get();
+        final duplicate = existing.docs.any((doc) =>
+            (doc.data()['payment_methods_name'] ?? '')
+                .toString()
+                .trim()
+                .toLowerCase() == name.toLowerCase());
+        if (duplicate) {
+          _message('Esta forma de pago ya existe.');
+          return;
+        }
+        await _methods.add({
+          'payment_methods_name': name,
+          'payment_methods_status': true,
+        });
+        if (!mounted) return;
+        _search.clear();
+        setState(() => _query = '');
+        _message('Forma de pago "$name" creada.');
+      } catch (e) {
+        _message('No se pudo crear la forma de pago: $e');
+      } finally {
+        if (mounted) setState(() => _creating = false);
+      }
     }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1854,7 +1846,7 @@ class _BranchPaymentMethodsMenuState extends State<_BranchPaymentMethodsMenu> {
             fillColor: const Color(0xFFF7F8F9),
             contentPadding: const EdgeInsets.symmetric(vertical: 12),
             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: _accent, width: 1.5)),
+                borderSide: const BorderSide(color: Color(0xFFE0E0E0), width: 1.5)),
             focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
                 borderSide: const BorderSide(color: _accent, width: 1.5)),
           ),
@@ -1975,8 +1967,6 @@ class _BranchPaymentMethodsMenuState extends State<_BranchPaymentMethodsMenu> {
     );
   }
 }
-
-
 class _BranchSearchMenu extends StatefulWidget {
   final List<MapEntry<String, String>> entries;
   final String selected;
@@ -1990,10 +1980,8 @@ class _BranchSearchMenu extends StatefulWidget {
   @override
   State<_BranchSearchMenu> createState() => _BranchSearchMenuState();
 }
-
 class _BranchSearchMenuState extends State<_BranchSearchMenu> {
   String _query = '';
-
   Widget _circuloSeleccion(bool selected) {
     return Container(
       width: 30,
@@ -2057,7 +2045,7 @@ class _BranchSearchMenuState extends State<_BranchSearchMenu> {
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: const BorderSide(
-                    color: _accent,
+                    color: Color(0xFFE0E0E0),
                     width: 1.5,
                   ),
                 ),

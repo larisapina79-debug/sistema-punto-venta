@@ -1,10 +1,7 @@
-
 import 'dart:async';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/user_services.dart';

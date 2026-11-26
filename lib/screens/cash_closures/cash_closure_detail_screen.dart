@@ -1,75 +1,62 @@
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../models/cash_closure_model.dart';
 import '../../services/cash_closure_service.dart';
 import '../orders/orders_screen.dart';
-
 const Color primary = Color(0xFF61B8C4);
 const Color background = Color(0xFFF5F7F9);
 const Color dark = Color(0xFF263238);
 const Color muted = Color(0xFF707780);
+const Color orange = Color(0xFFE68A00);
 const Color red = Color(0xFFDC2626);
 const Color green = Color(0xFF159A75);
-
 class CashClosureDetailScreen extends StatefulWidget {
   final String closureId;
-
   const CashClosureDetailScreen({
     super.key,
     required this.closureId,
   });
-
   @override
   State<CashClosureDetailScreen> createState() =>
       _CashClosureDetailScreenState();
 }
-
 class _CashClosureDetailScreenState
     extends State<CashClosureDetailScreen> {
   final CashClosureService _service = CashClosureService();
   late Future<_DetailData> _future;
-
   @override
   void initState() {
     super.initState();
     _future = _load();
   }
-
   Future<_DetailData> _load() async {
     final closure =
         await _service.getCashClosureById(widget.closureId);
-
     if (closure == null) {
       throw Exception('No se encontró el cierre seleccionado.');
     }
-
     final results = await Future.wait<dynamic>([
-      _service.calculatePaymentMethodSummary(closure.idClosure),
+      _service.calculateSalesSummary(closure.idClosure),
       _loadBranchInfo(closure.idBranch),
       _service.calculateOrderPaymentsSummary(closure.idClosure),
     ]);
-
     return _DetailData(
       closure: closure,
-      payments: Map<String, double>.from(results[0] as Map),
+      payments: Map<String, double>.from(results[0]['sale_payment_methods'] as Map),
+      saleDetails: Map<String, List<double>>.from(results[0]['sale_payment_details'] as Map),
       branchName: (results[1] as _BranchInfo).name,
       branchImageUrl: (results[1] as _BranchInfo).imageUrl,
       orderPayments: Map<String, dynamic>.from(results[2] as Map),
     );
   }
-
   Future<_BranchInfo> _loadBranchInfo(String branchId) async {
     final db = FirebaseFirestore.instance;
-
     for (final collectionName in ['branches', 'sucursales']) {
       try {
         final doc =
             await db.collection(collectionName).doc(branchId).get();
-
         if (doc.exists) {
           final data = doc.data() ?? {};
-
           return _BranchInfo(
             name: _firstString(data, [
                   'branch_name',
@@ -97,7 +84,6 @@ class _CashClosureDetailScreenState
         }
       } catch (_) {}
     }
-
     for (final collectionName in ['branches', 'sucursales']) {
       try {
         final query = await db
@@ -105,10 +91,8 @@ class _CashClosureDetailScreenState
             .where('id', isEqualTo: branchId)
             .limit(1)
             .get();
-
         if (query.docs.isNotEmpty) {
           final data = query.docs.first.data();
-
           return _BranchInfo(
             name: _firstString(data, [
                   'branch_name',
@@ -136,50 +120,39 @@ class _CashClosureDetailScreenState
         }
       } catch (_) {}
     }
-
     return const _BranchInfo(
       name: 'Sucursal',
       imageUrl: null,
     );
   }
-
   String? _firstString(
     Map<String, dynamic> data,
     List<String> keys,
   ) {
     for (final key in keys) {
       final value = data[key];
-
       if (value is String && value.trim().isNotEmpty) {
         return value.trim();
       }
     }
-
     return null;
   }
-
   Future<void> _refresh() async {
     final future = _load();
-
     setState(() {
       _future = future;
     });
-
     await future;
   }
-
   String _money(double value) {
     final negative = value < 0;
     final parts = value.abs().toStringAsFixed(2).split('.');
-
     final entero = parts[0].replaceAllMapped(
       RegExp(r'\B(?=(\d{3})+(?!\d))'),
       (match) => ',',
     );
-
     return '${negative ? '-' : ''}\$$entero.${parts[1]}';
   }
-
  String _date(DateTime? date) {
   if (date == null) return 'Pendiente';
   final local = date.toLocal();
@@ -191,10 +164,6 @@ class _CashClosureDetailScreenState
       '${local.year} '
       '$hour:$minute $period';
   }
-
-  // =========================================================
-  // ENCABEZADO
-  // =========================================================
 
   Widget _generalField(
     String label,
@@ -232,11 +201,8 @@ class _CashClosureDetailScreenState
       ],
     );
   }
-
- 
 Widget _header(_DetailData data) {
   final c = data.closure;
-
   Widget field(
     String label,
     String value, {
@@ -255,7 +221,6 @@ Widget _header(_DetailData data) {
       ),
     );
   }
-
   Widget divider() {
     return Container(
       width: 1,
@@ -263,11 +228,9 @@ Widget _header(_DetailData data) {
       color: const Color(0xFFE5E7EB),
     );
   }
-
   return LayoutBuilder(
     builder: (context, constraints) {
       final isMobile = constraints.maxWidth < 600;
-
       return Container(
         width: double.infinity,
         padding: EdgeInsets.symmetric(
@@ -372,7 +335,6 @@ Widget _header(_DetailData data) {
     },
   );
 }
-
   Widget _twoColumnRow(
     String leftLabel,
     String leftValue,
@@ -405,7 +367,6 @@ Widget _header(_DetailData data) {
       ],
     );
   }
-
   Widget _columnInfo(
     String label,
     String value, {
@@ -443,85 +404,92 @@ Widget _header(_DetailData data) {
       ],
     );
   }
-
-  Widget _initial(CashClosureModel c) {
-    final configured = c.configuredInitialCash;
-    final hasConfiguredAmount = configured != null;
-    final matchesConfigured = hasConfiguredAmount &&
-        (c.initialCash * 100).round() ==
-            (configured * 100).round();
-    final initialColor = !hasConfiguredAmount
-        ? primary
-        : matchesConfigured
-            ? green
-            : red;
-    final statusText = !hasConfiguredAmount
-        ? 'No hay importe configurado para comparar'
-        : matchesConfigured
-            ? 'El importe coincide con lo configurado'
-            : 'El importe no coincide con lo configurado';
-    final statusColor = !hasConfiguredAmount
-        ? muted
-        : matchesConfigured
-            ? green
-            : red;
-    return _card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _title('Efectivo inicial'),
-          const SizedBox(height: 20),
-          _twoColumnRow(
-            'Importe de apertura',
-            _money(c.initialCash),
-            'Importe configurado',
-            hasConfiguredAmount
-                ? _money(configured)
-                : 'No configurado',
-            leftColor: initialColor,
-          ),
-          const SizedBox(height: 18),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: statusColor.withAlpha(20),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: statusColor.withAlpha(55),
-              ),
+Widget _initial(CashClosureModel c) {
+  final configured = c.configuredInitialCash;
+  final hasConfiguredAmount = configured != null;
+  final difference = configured == null
+      ? 0.0
+      : ((c.initialCash - configured) * 100).round() / 100;
+  final matchesConfigured = hasConfiguredAmount && difference == 0;
+  final shortage = hasConfiguredAmount && difference < 0;
+  final initialColor = !hasConfiguredAmount
+      ? primary
+      : matchesConfigured
+          ? green
+          : shortage
+              ? red
+              : orange;
+  final statusColor = !hasConfiguredAmount
+      ? muted
+      : initialColor;
+  final statusText = !hasConfiguredAmount
+      ? 'No hay importe configurado para comparar'
+      : matchesConfigured
+          ? 'El importe coincide con lo configurado'
+          : shortage
+              ? 'Faltante de efectivo: ${_money(difference.abs())}'
+              : 'Sobrante de efectivo: ${_money(difference)}';
+  final statusIcon = !hasConfiguredAmount
+    ? Icons.info_outline_rounded
+    : matchesConfigured
+        ? Icons.check_circle_outline
+        : Icons.warning_amber_rounded;
+  return _card(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _title('Efectivo inicial'),
+        const SizedBox(height: 20),
+        _twoColumnRow(
+          'Importe de apertura',
+          _money(c.initialCash),
+          'Importe configurado',
+          configured != null
+              ? _money(configured)
+              : 'No configurado',
+          leftColor: initialColor,
+        ),
+        const SizedBox(height: 18),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: statusColor.withAlpha(20),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: statusColor.withAlpha(55),
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  hasConfiguredAmount && matchesConfigured
-                      ? Icons.check_circle_outline
-                      : Icons.warning_amber_rounded,
-                  color: statusColor,
-                  size: 22,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    statusText,
-                    style: TextStyle(
-                      color: statusColor,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Icon(
+                statusIcon,
+                color: statusColor,
+                size: 22,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  statusText,
+                  style: TextStyle(
+                    color: statusColor,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
-    );
-  }
-
+        ),
+      ],
+    ),
+  );
+}
   Widget _payments(_DetailData data) {
-    final entries = data.payments.entries.toList()
+    final entries = data.payments.entries
+        .where((entry) => entry.value != 0)
+        .toList()
       ..sort((a, b) => a.key.compareTo(b.key));
     return _card(
       child: Column(
@@ -531,11 +499,11 @@ Widget _header(_DetailData data) {
           const SizedBox(height: 20),
           if (entries.isEmpty)
             const Text(
-              'No hay ventas registradas para este cierre.',
+              'No se registraron ventas durante este turno.',
               style: TextStyle(color: muted),
             )
           else
-            ..._paymentRows(entries),
+            ...entries.map((entry) => _salePaymentGroup(entry, data.saleDetails[entry.key] ?? const <double>[])),
           const Divider(height: 28),
           _twoColumnRow(
             'Número de ventas',
@@ -548,31 +516,35 @@ Widget _header(_DetailData data) {
       ),
     );
   }
-
-  List<Widget> _paymentRows(
-    List<MapEntry<String, double>> entries,
-  ) {
-    final rows = <Widget>[];
-    for (var i = 0; i < entries.length; i += 2) {
-      final left = entries[i];
-      final hasRight = i + 1 < entries.length;
-      final right = hasRight ? entries[i + 1] : null;
-      rows.add(
-        Padding(
-          padding: const EdgeInsets.only(bottom: 20),
-          child: _twoColumnRow(
-            left.key,
-            _money(left.value),
-            right?.key ?? '',
-            right != null ? _money(right.value) : '',
-          ),
-        ),
-      );
-    }
-    return rows;
+  Widget _salePaymentGroup(MapEntry<String, double> entry, List<double> amounts, 
+  {String itemLabel = 'Venta', String emptyLabel = 'Sin ventas'}) {
+    final name = entry.key.isEmpty ? 
+    'Método no identificado' : entry.key[0].toUpperCase() + entry.key.substring(1);
+    Widget line(String label, double amount, {bool total = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(children: [
+        Expanded(child: Text(label, style: TextStyle(color:
+         total ? dark : muted, fontWeight: total ? FontWeight.w700 : FontWeight.w400))),
+        const SizedBox(width: 8),
+        Text(_money(amount), style: TextStyle(color: dark, fontWeight: total 
+        ? FontWeight.w700 : FontWeight.w500)),
+      ]),
+    );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(border: Border.all(color: const Color(0xFFE8EDF1)),
+       borderRadius: BorderRadius.circular(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(name, style: const TextStyle(color: primary, fontWeight: FontWeight.w700, fontSize: 15)),
+        const SizedBox(height: 8),
+        for (var i = 0; i < amounts.length; i++) line('$itemLabel ${i + 1}', amounts[i]),
+        if (amounts.isEmpty) Text(emptyLabel, style: const TextStyle(color: muted)),
+        const Divider(),
+        line('Total', entry.value, total: true),
+      ]),
+    );
   }
-
- 
 Widget _orderPayments(_DetailData data) {
   final summary = data.orderPayments;
   final count = (summary['order_count'] as num?)?.toInt() ?? 0;
@@ -580,8 +552,28 @@ Widget _orderPayments(_DetailData data) {
   final methods = Map<String, double>.from(
     summary['payment_methods'] as Map? ?? {},
   );
-  final entries = methods.entries.toList()
+  final details = Map<String, List<double>>.from(
+    summary['order_payment_details'] as Map? ?? {},
+  );
+  final entries = methods.entries
+      .where((entry) => entry.value != 0)
+      .toList()
     ..sort((a, b) => a.key.compareTo(b.key));
+  if (count == 0 && total == 0 && entries.isEmpty) {
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _title('Cobros de pedidos'),
+          const SizedBox(height: 18),
+          const Text(
+            'No se registraron cobros de pedidos durante este turno.',
+            style: TextStyle(color: muted),
+          ),
+        ],
+      ),
+    );
+  }
   return _card(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -649,11 +641,14 @@ Widget _orderPayments(_DetailData data) {
         const SizedBox(height: 16),
         if (entries.isEmpty)
           const Text(
-            'No hay cobros de pedidos registrados para esta caja.',
+            'No se registraron cobros de pedidos durante este turno.',
             style: TextStyle(color: muted),
           )
         else
-          ..._paymentRows(entries),
+          ...entries.map((entry) => _salePaymentGroup(
+            entry, details[entry.key] ?? const <double>[],
+            itemLabel: 'Pedido', emptyLabel: 'Sin pedidos',
+          )),
         const Divider(height: 28),
         _twoColumnRow(
           'Total recibido por pedidos',
@@ -667,7 +662,6 @@ Widget _orderPayments(_DetailData data) {
     ),
   );
 }
-
   Widget _closing(CashClosureModel c) {
     final difference = c.difference;
     final balanced = difference == 0;
@@ -741,14 +735,12 @@ Widget _orderPayments(_DetailData data) {
       ),
     );
   }
-
 Widget _comments(CashClosureModel c) {
   final initial = (c.initialCashComment ?? '').trim();
   final closing = (c.closingComment ?? '').trim();
   if (initial.isEmpty && closing.isEmpty) {
     return const SizedBox.shrink();
   }
-
   Widget commentBox({
     required String title,
     required String comment,
@@ -813,7 +805,7 @@ Widget _comments(CashClosureModel c) {
             title: 'Comentario de apertura',
             comment: initial,
             icon: Icons.lock_open_outlined,
-            color: primary,
+            color: orange,
           ),
         if (initial.isNotEmpty && closing.isNotEmpty)
           const SizedBox(height: 14),
@@ -822,14 +814,12 @@ Widget _comments(CashClosureModel c) {
             title: 'Comentario de cierre',
             comment: closing,
             icon: Icons.lock_outline,
-            color: red,
+            color: orange,
           ),
       ],
     ),
   );
 }
-
-
   Widget _title(String text) {
     return Text(
       text,
@@ -840,7 +830,6 @@ Widget _comments(CashClosureModel c) {
       ),
     );
   }
-
   Widget _card({required Widget child}) {
     return Container(
       width: double.infinity,
@@ -862,7 +851,6 @@ Widget _comments(CashClosureModel c) {
       child: child,
     );
   }
-
   Widget _equalHeightRow(
     Widget left,
     Widget right,
@@ -878,7 +866,6 @@ Widget _comments(CashClosureModel c) {
       ),
     );
   }
-
   Widget _contentLayout(
     _DetailData data,
     double availableWidth,
@@ -917,7 +904,6 @@ Widget _comments(CashClosureModel c) {
       ],
     );
   }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1045,23 +1031,22 @@ Widget _comments(CashClosureModel c) {
 class _BranchInfo {
   final String name;
   final String? imageUrl;
-
   const _BranchInfo({
     required this.name,
     required this.imageUrl,
   });
 }
-
 class _DetailData {
   final CashClosureModel closure;
   final Map<String, double> payments;
+  final Map<String, List<double>> saleDetails;
   final String branchName;
   final String? branchImageUrl;
   final Map<String, dynamic> orderPayments;
-
   const _DetailData({
     required this.closure,
     required this.payments,
+    required this.saleDetails,
     required this.branchName,
     required this.branchImageUrl,
     required this.orderPayments,

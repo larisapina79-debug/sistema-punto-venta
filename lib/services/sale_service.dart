@@ -1,7 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'auth_service.dart';
-
 class SaleService {
   final FirebaseFirestore db;
   final FirebaseAuth auth;
@@ -20,12 +19,28 @@ class SaleService {
         ) ??
         0;
   }
-
+  static double roundMoney(double value) => (value * 100).roundToDouble() / 100;
+  static double promotionDiscount(dynamic raw, double quantity, double price) {
+    if (raw is! Map || raw['enabled'] != true) return 0;
+    final minimum = number(raw['min_quantity']);
+    final value = number(raw['discount_value']);
+    final kind = raw['discount_type'];
+    if (!minimum.isFinite ||
+    !value.isFinite ||
+    minimum < 1 ||
+    quantity < minimum ||
+    value <= 0 ||
+    (kind != 'amount' && kind != 'percent')) {
+    return 0;
+  }
+    final gross = roundMoney(quantity * price);
+    return roundMoney((kind == 'amount' 
+    ? value : gross * value / 100).clamp(0.0, gross).toDouble());
+  }
   static String idOf(dynamic value) {
     if (value is DocumentReference) return value.id;
     return '${value ?? ''}'.trim();
   }
-
   static Set<String> branchIds(dynamic raw) {
     final result = <String>{};
     if (raw is List) {
@@ -64,20 +79,15 @@ class SaleService {
     }
     return '';
   }
-
   static bool paymentMethodActive(Map<String, dynamic>? data) =>
       data?['payment_methods_satatus'] == true ||
       data?['payment_methods_status'] == true;
-
   Stream<QuerySnapshot<Map<String, dynamic>>> paymentMethods() =>
       db.collection('payment_methods').snapshots();
-
   Stream<QuerySnapshot<Map<String, dynamic>>> sales() =>
       db.collection('sales').snapshots();
-
   Stream<QuerySnapshot<Map<String, dynamic>>> products() =>
       db.collection('products').snapshots();
-
   Future<void> createPaymentMethod(
     String name, {
     required String role,
@@ -104,7 +114,6 @@ class SaleService {
       'payment_methods_satatus': true,
     });
   }
-
   Future<String> registerSale({
     required List<Map<String, dynamic>> items,
     required List<Map<String, dynamic>> payments,
@@ -132,7 +141,6 @@ class SaleService {
         Session.user!.idUser,
       uid,
     };
-
     DocumentSnapshot<Map<String, dynamic>>? userDoc;
     for (final id in possibleIds) {
       final doc = await db.collection('users').doc(id).get();
@@ -214,7 +222,7 @@ class SaleService {
         throw StateError('El precio no es válido.');
       }
       productRefs[productId] = db.collection('products').doc(productId);
-      sentTotal += quantity * price;
+      sentTotal += roundMoney(roundMoney(quantity * price) - number(item['discount_amount']));
     }
     if (sentTotal <= 0 || !sentTotal.isFinite) {
       throw StateError('El total de la venta debe ser mayor a cero.');
@@ -334,7 +342,6 @@ class SaleService {
         final quantity = number(item['quantity_product']);
         final typeId = idOf(item['id_type']);
         final rawTypes = product['sale_types'];
-
         Map<String, dynamic>? selectedType;
         if (rawTypes is List) {
           for (final raw in rawTypes) {
@@ -380,7 +387,13 @@ class SaleService {
             'Actualiza la venta.',
           );
         }
-        verifiedTotal += price * quantity;
+        final gross = roundMoney(price * quantity);
+        final discount = promotionDiscount(selectedType?['promotion'], quantity, price);
+        final net = roundMoney(gross - discount);
+        if ((number(item['discount_amount']) - discount).abs() > 0.009) {
+          throw StateError('La promoción cambió. Actualiza la venta.');
+        }
+        verifiedTotal += net;
         requested[productId] =
             (requested[productId] ?? 0) + quantity * units;
         savedItems.add({
@@ -388,6 +401,11 @@ class SaleService {
           'name_product': '${product['name_product'] ?? 'Producto'}',
           'quantity_product': quantity,
           'unitPrince_product': price,
+          'subtotal_before_discount': gross,
+          'discount_amount': discount,
+          'subtotal_product': net,
+          'promotion_applied': discount > 0,
+          if (discount > 0) 'promotion': selectedType?['promotion'],
           'id_type': typeId,
           'name_type': selectedType?['name_type'] ??
               product['base_unit'] ??
@@ -402,6 +420,7 @@ class SaleService {
       }
       final updates =
           <DocumentReference<Map<String, dynamic>>, double>{};
+      bool negativeInventory = false;
       for (final entry in requested.entries) {
         final rows = inventorySnaps[entry.key] ?? [];
         final valid = rows.where((snap) {
@@ -412,30 +431,38 @@ class SaleService {
               idOf(data['id_branches']) == branch &&
               idOf(data['id_products']) == entry.key;
         }).toList();
-        final available = valid.fold<double>(
-          0,
-          (totalStock, snap) => totalStock + number(snap.data()?['stock']),
-        );
-        if (available + 0.000001 < entry.value) {
-          throw StateError(
-            'Existencias insuficientes para '
-            '${productSnaps[entry.key]?.data()?['name_product']}. '
-            'Disponible: $available; requerido: ${entry.value}.',
-          );
+        if (valid.isEmpty) {
+          throw StateError('El producto no tiene inventario activo en esta sucursal.');
+        }
+        valid.sort((a, b) => a.id.compareTo(b.id));
+        for (final snap in valid) {
+          if (!number(snap.data()?['stock']).isFinite) {
+            throw StateError('Hay existencias inválidas.');
+          }
+        }
+        double balance = valid.fold<double>(0, (total, snap) =>
+           total + number(snap.data()?['stock']));
+        for (final item in savedItems) {
+          if (item['id_products'] != entry.key) continue;
+          item['stock_before_sale'] = balance;
+          balance -= number(item['quantity_product']) * number(item['units_per_sale']);
+          item['stock_after_sale'] = balance;
+          item['negative_inventory'] = balance < -0.000001;
+          if (item['negative_inventory'] == true) negativeInventory = true;
         }
         double remaining = entry.value;
         for (final snap in valid) {
           if (remaining <= 0.000001) break;
           final current = number(snap.data()?['stock']);
-          if (!current.isFinite || current < 0) {
-            throw StateError('Hay existencias inválidas.');
-          }
-          final discount = current < remaining ? current : remaining;
-          if (discount <= 0) continue;
-          final next = current - discount;
-          updates[snap.reference] =
-              next.abs() < 0.000001 ? 0 : next;
-          remaining -= discount;
+          if (current <= 0) continue;
+          final deducted = current < remaining ? current : remaining;
+          updates[snap.reference] = current - deducted;
+          remaining -= deducted;
+        }
+        if (remaining > 0.000001) {
+          final ref = valid.first.reference;
+          final current = updates[ref] ?? number(valid.first.data()?['stock']);
+          updates[ref] = current - remaining;
         }
       }
       for (final entry in updates.entries) {
@@ -461,9 +488,12 @@ class SaleService {
         'id_users': userRef.id,
         'payment_method': savedPayments,
         'products': savedItems,
+        'negative_inventory': negativeInventory,
         'sale_data': FieldValue.serverTimestamp(),
         'sale_status': true,
-        'total_sale': verifiedTotal,
+        'total_sale': roundMoney(verifiedTotal),
+        'total_discount': roundMoney(savedItems.fold<double>
+        (0, (total, item)  => total + number(item['discount_amount']))),
         'cash_received': cashHandedOver,
         'change': changeGiven,
       });

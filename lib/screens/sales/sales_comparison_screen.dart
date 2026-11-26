@@ -1,4 +1,3 @@
-
 import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -7,20 +6,16 @@ const dark = Color(0xFF26353D);
 const muted = Color(0xFF74818A);
 const border = Color(0xFFDCE8ED);
 const fieldBg = Color(0xFFEDF7F9);
-
 class SalesComparisonScreen extends StatefulWidget {
   final Set<String>? allowedBranchIds;
-
   const SalesComparisonScreen({
     super.key,
     this.allowedBranchIds,
   });
-
   @override
   State<SalesComparisonScreen> createState() =>
       _SalesComparisonScreenState();
 }
-
 class _SalesComparisonScreenState
     extends State<SalesComparisonScreen> {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -30,21 +25,19 @@ class _SalesComparisonScreenState
   String _branchSearch = '';
   String _selectedBranch = '';
   String _period = 'Este mes';
+  bool _rankByAmount = false;
   late DateTime _from;
   late DateTime _to;
-
   @override
   void initState() {
     super.initState();
     _setPeriod('Este mes');
   }
-
   @override
   void dispose() {
     _closeBranchMenu();
     super.dispose();
   }
-
   DateTime _day(DateTime d) =>
       DateTime(d.year, d.month, d.day);
   void _setPeriod(String value) {
@@ -63,25 +56,22 @@ class _SalesComparisonScreenState
     }
     _period = value;
   }
-
   double _number(dynamic value) {
     if (value is num) return value.toDouble();
     return double.tryParse(
           '${value ?? ''}'
               .replaceAll(',', '')
-              .replaceAll('\$', '')
+              .replaceAll(r'$', '')
               .trim(),
         ) ??
         0;
   }
-
   DateTime? _date(dynamic value) {
     if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
     if (value is String) return DateTime.tryParse(value);
     return null;
   }
-
   String _money(num value) {
     final negative = value < 0;
     final parts = value.abs().toStringAsFixed(2).split('.');
@@ -95,13 +85,11 @@ class _SalesComparisonScreenState
     }
     return '${negative ? '-' : ''}\$${result.toString()}.${parts.last}';
   }
-
   String _dateText(DateTime date) {
     return '${date.day.toString().padLeft(2, '0')}/'
         '${date.month.toString().padLeft(2, '0')}/'
         '${date.year}';
   }
-
   Future<void> _selectDate(bool isFrom) async {
     DateTime selected = isFrom ? _from : _to;
     final result = await showDialog<DateTime>(
@@ -188,13 +176,11 @@ class _SalesComparisonScreenState
       _period = 'Personalizado';
     });
   }
-
   void _closeBranchMenu() {
     _branchOverlay?.remove();
     _branchOverlay?.dispose();
     _branchOverlay = null;
   }
-
   void _openBranchMenu(Map<String, String> branches) {
     if (_branchOverlay != null) {
       _closeBranchMenu();
@@ -284,17 +270,15 @@ class _SalesComparisonScreenState
                                   vertical: 14,
                                   horizontal: 12,
                                 ),
-                                enabledBorder:
-                                    OutlineInputBorder(
-                                  borderRadius:
-                                      BorderRadius.circular(12),
-                                  borderSide:
-                                      const BorderSide(color: teal),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFFE0E0E0),
+                                    width: 1.5,
+                                  ),
                                 ),
-                                focusedBorder:
-                                    OutlineInputBorder(
-                                  borderRadius:
-                                      BorderRadius.circular(12),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
                                   borderSide: const BorderSide(
                                     color: teal,
                                     width: 1.5,
@@ -340,44 +324,60 @@ class _SalesComparisonScreenState
     );
     Overlay.of(context).insert(_branchOverlay!);
   }
-
-  Widget _branchOption(String name, String id) {
-    final selected = _selectedBranch == id;
-    return InkWell(
-      onTap: () {
-        _closeBranchMenu();
-        setState(() => _selectedBranch = id);
-      },
-      borderRadius: BorderRadius.circular(9),
-      child: SizedBox(
-        height: 49,
-        child: Row(
-          children: [
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: dark,
-                  fontSize: 13,
-                ),
+Widget _branchOption(String name, String id) {
+  final selected = _selectedBranch == id;
+  return InkWell(
+    onTap: () {
+      _closeBranchMenu();
+      setState(() => _selectedBranch = id);
+    },
+    borderRadius: BorderRadius.circular(9),
+    child: SizedBox(
+      height: 60,
+      child: Row(
+        children: [
+          const SizedBox(width: 8),
+          Container(
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: selected ? teal : Colors.white,
+              border: selected
+                  ? null
+                  : Border.all(
+                      color: const Color(0xFFDADADA),
+                      width: 2.5,
+                    ),
+            ),
+            child: selected
+                ? const Icon(
+                    Icons.check_rounded,
+                    color: Colors.white,
+                    size: 20,
+                  )
+                : null,
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: dark,
+                fontSize: 16,
+                fontWeight: FontWeight.w400,
               ),
             ),
-            if (selected)
-              const Icon(
-                Icons.check,
-                size: 19,
-                color: teal,
-              ),
-            const SizedBox(width: 7),
-          ],
-        ),
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
-    );
-  }
-
+    ),
+  );
+}
   Widget _dateButton(
     String label,
     DateTime date,
@@ -440,7 +440,6 @@ class _SalesComparisonScreenState
       ],
     );
   }
-
   Widget _periodButtons() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -509,7 +508,6 @@ class _SalesComparisonScreenState
       ],
     );
   }
-
   Widget _branchButton(Map<String, String> branches) {
     final selectedName = _selectedBranch.isEmpty
         ? 'Sucursales'
@@ -546,21 +544,31 @@ class _SalesComparisonScreenState
                   horizontal: 13,
                 ),
               ),
-              child: Row(
+              child: Stack(
+                alignment: Alignment.center,
                 children: [
-                  Expanded(
-                    child: Text(
-                      selectedName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13),
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Text(
+                        selectedName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 7),
-                  const Icon(
-                    Icons.keyboard_arrow_down,
-                    size: 19,
-                    color: teal,
+                  const Align(
+                    alignment: Alignment.centerRight,
+                    child: Icon(
+                      Icons.keyboard_arrow_down,
+                      size: 19,
+                      color: teal,
+                    ),
                   ),
                 ],
               ),
@@ -570,7 +578,6 @@ class _SalesComparisonScreenState
       ],
     );
   }
-
   Widget _filters(
     Map<String, String> branches,
     bool mobile,
@@ -621,7 +628,6 @@ class _SalesComparisonScreenState
       ],
     );
   }
-
   Widget _panel({
     required String title,
     String? subtitle,
@@ -665,16 +671,16 @@ class _SalesComparisonScreenState
       ),
     );
   }
-
   Widget _topProductRow({
     required int position,
     required String name,
+    required String saleType,
     required double units,
     required double amount,
     required double maxUnits,
   }) {
     final fraction =
-        maxUnits <= 0 ? 0.0 : units / maxUnits;
+        maxUnits <= 0 ? 0.0 : (_rankByAmount ? amount : units) / maxUnits;
     return Padding(
       padding: const EdgeInsets.only(bottom: 17),
       child: Row(
@@ -710,7 +716,7 @@ class _SalesComparisonScreenState
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '${units.toStringAsFixed(units % 1 == 0 ? 0 : 2)} vendidos',
+                      'Cantidad: ${units.toStringAsFixed(units % 1 == 0 ? 0 : 2)}',
                       style: const TextStyle(
                         fontSize: 12,
                         color: dark,
@@ -718,6 +724,8 @@ class _SalesComparisonScreenState
                     ),
                   ],
                 ),
+                Text('Forma de venta: $saleType',
+                  style: const TextStyle(fontSize: 12, color: muted)),
                 const SizedBox(height: 7),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
@@ -730,7 +738,7 @@ class _SalesComparisonScreenState
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  _money(amount),
+                  'Importe vendido: ${_money(amount)}',
                   style: const TextStyle(
                     color: muted,
                     fontSize: 12,
@@ -743,7 +751,6 @@ class _SalesComparisonScreenState
       ),
     );
   }
-
   Widget _branchDetailRow({
     required String name,
     required int count,
@@ -790,7 +797,6 @@ class _SalesComparisonScreenState
       ),
     );
   }
-
   Widget _chart(
     List<_BranchSales> values,
     double maxValue,
@@ -826,7 +832,6 @@ class _SalesComparisonScreenState
       },
     );
   }
-
   Widget _comparisonBody(
     Map<String, String> branches,
     List<QueryDocumentSnapshot<Map<String, dynamic>>> sales,
@@ -877,24 +882,40 @@ class _SalesComparisonScreenState
               _number(item['quantity_product']);
           final price =
               _number(item['unitPrince_product']);
-          final current = products[name] ??
+          if (quantity <= 0 || !quantity.isFinite || !price.isFinite) continue;
+          final productId = '${item['id_products'] ?? item['id_product'] ?? ''}'.trim();
+          final typeId = '${item['id_type'] ?? ''}'.trim();
+          final rawType = '${item['name_type'] ?? ''}'.trim();
+          final saleType = rawType.isEmpty ? 'Sin especificar' : rawType;
+          final productKey = productId.isEmpty ? 'name:$name' : 'id:$productId';
+          final typeKey = typeId.isEmpty ? 'name:${saleType.toLowerCase()}' : 'id:$typeId';
+          final key = '${productKey.length}:$productKey$typeKey';
+          final current = products[key] ??
               _ProductSales(
                 name: name,
+                saleType: saleType,
                 units: 0,
                 amount: 0,
               );
-          products[name] = _ProductSales(
+          products[key] = _ProductSales(
             name: name,
+            saleType: saleType,
             units: current.units + quantity,
-            amount: current.amount + quantity * price,
+            amount: ((current.amount * 100).round() + (quantity * price * 100).round()) / 100,
           );
         }
       }
     }
     final sortedBranches = branchStats.values.toList()
       ..sort((a, b) => b.amount.compareTo(a.amount));
+    num rankValue(_ProductSales p) => _rankByAmount ? (p.amount * 100).round() : p.units;
     final sortedProducts = products.values.toList()
-      ..sort((a, b) => b.units.compareTo(a.units));
+      ..sort((a, b) {
+        final primary = rankValue(b).compareTo(rankValue(a));
+        if (primary != 0) return primary;
+        final secondary = _rankByAmount ? b.units.compareTo(a.units) : b.amount.compareTo(a.amount);
+        return secondary != 0 ? secondary : a.name.compareTo(b.name);
+      });
     final maxAmount = sortedBranches.fold<double>(
       0,
       (previous, item) =>
@@ -903,31 +924,51 @@ class _SalesComparisonScreenState
     final maxUnits = sortedProducts.fold<double>(
       0,
       (previous, item) =>
-          math.max(previous, item.units),
+          math.max(previous, _rankByAmount ? item.amount : item.units),
     );
     final topProducts = sortedProducts.take(8).toList();
+    if (topProducts.isNotEmpty) {
+      topProducts.addAll(sortedProducts.skip(8).takeWhile(
+        (p) => rankValue(p) == rankValue(topProducts.last),
+      ));
+    }
     final productsPanel = _panel(
       title: 'Productos más vendidos',
-      subtitle: 'Por unidades vendidas en el periodo',
-      child: topProducts.isEmpty
-          ? const Text(
-              'No hay productos vendidos en este periodo.',
-              style: TextStyle(color: muted),
-            )
-          : Column(
-              children: [
-                for (int i = 0;
-                    i < topProducts.length;
-                    i++)
-                  _topProductRow(
-                    position: i + 1,
-                    name: topProducts[i].name,
-                    units: topProducts[i].units,
-                    amount: topProducts[i].amount,
-                    maxUnits: maxUnits,
-                  ),
-              ],
+      subtitle: _rankByAmount
+          ? 'Por importe generado por presentación · Los empates comparten posición.'
+          : 'Por cantidad de cada presentación (sin convertir a piezas) · Los empates comparten posición.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('Por cantidad')),
+              ButtonSegment(value: true, label: Text('Por importe')),
+            ],
+            selected: {_rankByAmount},
+            showSelectedIcon: false,
+            onSelectionChanged: (value) => setState(() => _rankByAmount = value.first),
+            style: ButtonStyle(
+              foregroundColor: WidgetStateProperty.all(dark),
+              side: WidgetStateProperty.all(const BorderSide(color: teal)),
+              backgroundColor: WidgetStateProperty.resolveWith((states) =>
+                states.contains(WidgetState.selected) ? fieldBg : Colors.white),
             ),
+          ),
+          const SizedBox(height: 20),
+          if (topProducts.isEmpty)
+            const Text('No hay productos vendidos en este periodo.', style: TextStyle(color: muted)),
+          for (final product in topProducts)
+            _topProductRow(
+              position: sortedProducts.indexWhere((p) => rankValue(p) == rankValue(product)) + 1,
+              name: product.name,
+              saleType: product.saleType,
+              units: product.units,
+              amount: product.amount,
+              maxUnits: maxUnits,
+            ),
+        ],
+      ),
     );
     final branchPanel = _panel(
       title: 'Detalle por sucursal',
@@ -1001,7 +1042,6 @@ class _SalesComparisonScreenState
       ],
     );
   }
-
 @override
 Widget build(BuildContext context) {
   return LayoutBuilder(
@@ -1022,12 +1062,14 @@ Widget build(BuildContext context) {
           }
           final branches = <String, String>{};
           for (final doc in branchSnapshot.data!.docs) {
+            final data = doc.data();
+            if (data['branch_status'] != true) continue;
             if (widget.allowedBranchIds != null &&
                 !widget.allowedBranchIds!.contains(doc.id)) {
               continue;
             }
             branches[doc.id] =
-                '${doc.data()['branch_name'] ?? doc.id}';
+                '${data['branch_name'] ?? doc.id}';
           }
           return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: _db.collection('sales').snapshots(),
@@ -1120,7 +1162,6 @@ Widget build(BuildContext context) {
   );
 }
 }
-
 class _BranchSales {
   final String name;
   final int count;
@@ -1131,18 +1172,18 @@ class _BranchSales {
     required this.amount,
   });
 }
-
 class _ProductSales {
   final String name;
+  final String saleType;
   final double units;
   final double amount;
   const _ProductSales({
     required this.name,
+    required this.saleType,
     required this.units,
     required this.amount,
   });
 }
-
 class _SalesChartPainter extends CustomPainter {
   final List<_BranchSales> values;
   final double maxValue;
@@ -1185,7 +1226,6 @@ class _SalesChartPainter extends CustomPainter {
       ),
     );
   }
-
   @override
   void paint(Canvas canvas, Size size) {
     if (values.isEmpty) return;
@@ -1271,7 +1311,6 @@ class _SalesChartPainter extends CustomPainter {
       );
     }
   }
-
   @override
   bool shouldRepaint(
     covariant _SalesChartPainter oldDelegate,

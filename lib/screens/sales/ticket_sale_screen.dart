@@ -6,18 +6,44 @@ import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
-
 const Color _accent = Color.fromARGB(255, 99, 183, 196);
-const Color _borderGrey = Color(0xFFE0E0E0);
-const Color _ink = Color(0xFF2B2F33);
-const Color _cancel = Color(0xFFFF5722);
-const Color _paidGreen = Color(0xFF2E7D32);
 const String _storeSvg =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+    '<svg xmlns="http\\://www.w3.org/2000/svg" viewBox="0 0 24 24">'
     '<path fill="#2B2F33" d="M20 4H4v2h16V4zm1 10v-2l-1-5H4l-1 5v2h1v6h10v-6h4v6h2v-6h1zm-9 4H6v-4h6v4z"/>'
     '</svg>';
-
+const double _ticketWidth = 80 * PdfPageFormat.mm;
+final PdfPageFormat _ticketFormat = PdfPageFormat(
+  _ticketWidth,
+  double.infinity,
+  marginAll: 0,
+);
 class SaleTicket {
+  static Future<_TicketData> _load(
+    String saleId,
+    Map<String, dynamic>? sale,
+  ) async {
+    final db = FirebaseFirestore.instance;
+    var saleData = sale ?? <String, dynamic>{};
+    if (saleData.isEmpty) {
+      final doc = await db.collection('sales').doc(saleId).get();
+      saleData = doc.data() ?? <String, dynamic>{};
+    }
+    if (saleData.isEmpty) {
+      throw Exception('Venta no encontrada');
+    }
+    final branchId = _refId(saleData['id_branch']);
+    var branch = <String, dynamic>{};
+    if (branchId.isNotEmpty) {
+      final doc = await db.collection('branches').doc(branchId).get();
+      branch = doc.data() ?? <String, dynamic>{};
+    }
+    final methods = await db.collection('payment_methods').get();
+    final names = {
+      for (final doc in methods.docs)
+        doc.id: _text(doc.data()['payment_methods_name'])
+    };
+    return _TicketData.from(saleData, branch, names, saleId);
+  }
   static Future<void> show(
     BuildContext context, {
     required String saleId,
@@ -25,27 +51,7 @@ class SaleTicket {
   }) async {
     _TicketData? data;
     try {
-      final db = FirebaseFirestore.instance;
-      var saleData = sale ?? <String, dynamic>{};
-      if (saleData.isEmpty) {
-        final doc = await db.collection('sales').doc(saleId).get();
-        saleData = doc.data() ?? <String, dynamic>{};
-      }
-      if (saleData.isEmpty) {
-        throw Exception('Venta no encontrada');
-      }
-      final branchId = _refId(saleData['id_branch']);
-      var branch = <String, dynamic>{};
-      if (branchId.isNotEmpty) {
-        final doc = await db.collection('branches').doc(branchId).get();
-        branch = doc.data() ?? <String, dynamic>{};
-      }
-      final methods = await db.collection('payment_methods').get();
-      final names = {
-        for (final doc in methods.docs)
-          doc.id: _text(doc.data()['payment_methods_name'])
-      };
-      data = _TicketData.from(saleData, branch, names, saleId);
+      data = await _load(saleId, sale);
     } catch (error) {
       debugPrint('Error consultando datos del ticket de venta: $error');
     }
@@ -58,10 +64,31 @@ class SaleTicket {
       );
       return;
     }
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _TicketDialog(data: data!),
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _TicketViewerScreen(data: data!),
+      ),
     );
+  }
+static Future<void> printNow(
+    BuildContext context, {
+    required String saleId,
+    Map<String, dynamic>? sale,
+  }) async {
+    try {
+      final data = await _load(saleId, sale);
+      final bytes = await _buildPdf(data);
+
+      await Printing.layoutPdf(
+        name: data.fileName,
+        format: _ticketFormat,
+        dynamicLayout: false,
+        usePrinterSettings: false,
+        onLayout: (_) async => bytes,
+      );
+    } catch (error) {
+      debugPrint('Error al imprimir: $error');
+    }
   }
 }
 String _text(dynamic value) => (value ?? '').toString().trim();
@@ -88,7 +115,6 @@ double _num(dynamic value) {
   );
   return parsed ?? 0;
 }
-
 String _money(num value) {
   final fixed = value.abs().toStringAsFixed(2);
   final parts = fixed.split('.');
@@ -139,7 +165,6 @@ String _paymentName(dynamic value) {
   }
   return _text(value);
 }
-
 class _TicketLine {
   final String name;
   final String detail;
@@ -150,7 +175,6 @@ class _TicketLine {
     required this.total,
   });
 }
-
 class _TicketAmount {
   final String label;
   final String value;
@@ -163,7 +187,6 @@ class _TicketAmount {
     this.tone = 'normal',
   });
 }
-
 class _TicketData {
   final String branchName;
   final String branchLogo;
@@ -187,7 +210,6 @@ class _TicketData {
     required this.footer,
     required this.observations,
   });
-
   factory _TicketData.from(Map<String, dynamic> sale, Map<String, dynamic> branch,
       Map<String, String> names, String saleId) {
     final branchName = _text(branch['branch_name']).isEmpty ? 'Sucursal' : _text(branch['branch_name']);
@@ -248,7 +270,6 @@ class _TicketData {
     );
   }
 }
-
 Future<pw.ImageProvider?> _loadLogo(String logo) async {
   final value = logo.trim();
   if (value.isEmpty) return null;
@@ -264,7 +285,6 @@ Future<pw.ImageProvider?> _loadLogo(String logo) async {
     return null;
   }
 }
-
 Future<Uint8List> _buildPdf(_TicketData data) async {
   pw.Font base;
   pw.Font bold;
@@ -395,7 +415,7 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
   }
   doc.addPage(
     pw.Page(
-      pageFormat: PdfPageFormat.roll80,
+      pageFormat: _ticketFormat,
       margin: const pw.EdgeInsets.symmetric(
         horizontal: 12,
         vertical: 14,
@@ -559,484 +579,62 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
   );
   return doc.save();
 }
-
-class _TicketDialog extends StatefulWidget {
-  const _TicketDialog({required this.data});
+class _TicketViewerScreen extends StatelessWidget {
+  const _TicketViewerScreen({required this.data});
   final _TicketData data;
   @override
-  State<_TicketDialog> createState() => _TicketDialogState();
-}
-
-class _TicketDialogState extends State<_TicketDialog> {
-  bool _busy = false;
-  Future<void> _printTicket() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      final bytes = await _buildPdf(widget.data);
-      await Printing.layoutPdf(
-        name: widget.data.fileName,
-        format: PdfPageFormat.roll80,
-        onLayout: (_) async => bytes,
-      );
-    } catch (error) {
-      debugPrint('Error con el PDF del ticket de venta: $error');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('No se pudo generar el ticket.'),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _busy = false);
-      }
-    }
-  }
-
-  Widget _logo() {
-    const fallback = Icon(
-      Icons.storefront_outlined,
-      size: 32,
-      color: _ink,
-    );
-    final value = widget.data.branchLogo.trim();
-    if (value.isEmpty) return fallback;
-    if (value.startsWith('data:image')) {
-      try {
-        return SizedBox(
-          width: 120,
-          height: 64,
-          child: Image.memory(
-            base64Decode(value.split(',').last),
-            fit: BoxFit.contain,
-            filterQuality: FilterQuality.high,
-            errorBuilder: (_, _, _) => fallback,
-          ),
-        );
-      } catch (_) {
-        return fallback;
-      }
-    }
-    return SizedBox(
-      width: 120,
-      height: 64,
-      child: Image.network(
-        value,
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.high,
-        errorBuilder: (_, _, _) => fallback,
-      ),
-    );
-  }
-
-  Widget _divider() => const Padding(
-        padding: EdgeInsets.symmetric(vertical: 14),
-        child: Divider(
-          height: 1,
-          thickness: 1,
-          color: Color(0xFF9E9E9E),
-        ),
-      );
-
-  Widget _infoRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            flex: 5,
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: _ink,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 5,
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              softWrap: true,
-              style: const TextStyle(
-                fontSize: 13,
-                color: _ink,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _totalRow(
-    String label,
-    String value, {
-    double size = 14,
-    String tone = 'normal',
-  }) {
-    final color = tone == 'green'
-        ? _paidGreen
-        : tone == 'red'
-            ? _cancel
-            : _ink;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: size,
-                fontWeight: FontWeight.w700,
-                color: color,
-              ),
-            ),
-          ),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: size,
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _paymentCard(String label, String value) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF7FAFB),
-        border: Border.all(
-          color: _borderGrey,
-        ),
-        borderRadius: BorderRadius.circular(7),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              color: _ink,
-            ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 13,
-              height: 1.4,
-              color: _ink,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _ticket() {
-    final data = widget.data;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: _borderGrey),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Column(
-        children: [
-          _logo(),
-          const SizedBox(height: 10),
-          Text(
-            data.branchName.toUpperCase(),
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: _ink,
-            ),
-          ),
-          if (data.branchPhone.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Tel. ${data.branchPhone}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 14,
-                color: _ink,
-              ),
-            ),
-          ],
-          const SizedBox(height: 8),
-          const Text(
-            'Ticket de venta',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              color: _ink,
-            ),
-          ),
-          _divider(),
-          for (final row in data.rows) _infoRow(row.key, row.value),
-          _divider(),
-          const Text(
-            'PRODUCTOS',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: _ink,
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (data.lines.isEmpty)
-            const Text(
-              'Sin productos',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                color: _ink,
-              ),
-            ),
-          for (final item in data.lines)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.name,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: _ink,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          item.detail,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: _ink,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        item.total,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: _ink,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          _divider(),
-          if (data.paymentRows.isNotEmpty) ...[
-            const Text(
-              'FORMAS DE PAGO',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-                color: _ink,
-              ),
-            ),
-            const SizedBox(height: 9),
-            for (final payment in data.paymentRows)
-              _paymentCard(payment.key, payment.value),
-            _divider(),
-          ],
-          for (final amount in data.amounts)
-            _totalRow(
-              amount.label,
-              amount.value,
-              size: amount.big ? 16 : 14,
-              tone: amount.tone,
-            ),
-          if (data.observations.isNotEmpty) ...[
-            _divider(),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    const TextSpan(
-                      text: 'Observaciones: ',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    TextSpan(text: data.observations),
-                  ],
-                ),
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: _ink,
-                ),
-              ),
-            ),
-          ],
-          _divider(),
-          Text(
-            data.footer,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: _ink,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _actionButton({
-    required IconData icon,
-    required String label,
-    required VoidCallback? onPressed,
-  }) {
-    return SizedBox(
-      width: double.infinity,
-      child: OutlinedButton.icon(
-        onPressed: onPressed,
-        icon: Icon(icon, size: 19),
-        label: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            label,
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-            ),
-          ),
-        ),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: Colors.black,
-          backgroundColor: _accent.withValues(alpha: 0.12),
-          side: const BorderSide(
-            color: _accent,
-            width: 1.5,
-          ),
-          padding: const EdgeInsets.symmetric(vertical: 13),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.white,
-      surfaceTintColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 24,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 400),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: SingleChildScrollView(
-                  child: _ticket(),
-                ),
-              ),
-              const SizedBox(height: 14),
-              if (_busy)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 10),
-                  child: LinearProgressIndicator(
-                    color: _accent,
-                    backgroundColor: Color(0xFFE0F4F7),
-                    minHeight: 3,
-                  ),
-                ),
-              _actionButton(
-                icon: Icons.print_outlined,
-                label: 'Imprimir ticket',
-                onPressed: _busy ? null : _printTicket,
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: _busy ? null : () => Navigator.of(context).pop(),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: _cancel,
-                    backgroundColor: Colors.white,
-                    side: const BorderSide(
-                      color: _cancel,
-                      width: 1.2,
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 13,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: const Text(
-                    'Cerrar',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+    const dark = Color(0xFF28292C);
+    return Scaffold(
+      backgroundColor: dark,
+      appBar: AppBar(
+        backgroundColor: dark,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.close),
+          onPressed: () => Navigator.of(context).pop(),
         ),
+        title: Text(
+          data.fileName,
+          style: const TextStyle(fontSize: 17, color: Colors.white),
+        ),
+      ),
+      body: PdfPreview(
+        build: (_) => _buildPdf(data),
+        initialPageFormat: _ticketFormat,
+        pdfFileName: data.fileName,
+        canChangePageFormat: false,
+        canChangeOrientation: false,
+        canDebug: false,
+        allowSharing: false,
+        allowPrinting: true,
+        maxPageWidth: 380,
+        previewPageMargin: const EdgeInsets.all(16),
+        scrollViewDecoration: const BoxDecoration(color: dark),
+        loadingWidget: const CircularProgressIndicator(color: _accent),
       ),
     );
   }
 }
-
 class TicketSaleScreen extends StatelessWidget {
   final String saleId;
-  const TicketSaleScreen({super.key, required this.saleId});
+  const TicketSaleScreen({
+    super.key,
+    required this.saleId,
+  });
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: const AppHeader(currentRoute: '/ventas'),
-    body: Center(child: OutlinedButton.icon(
-      onPressed: () => SaleTicket.show(context, saleId: saleId),
-      icon: const Icon(Icons.receipt_long_outlined),
-      label: const Text('Ver ticket de venta'),
-    )),
-  );
+        appBar: const AppHeader(currentRoute: '/ventas'),
+        body: Center(
+          child: OutlinedButton.icon(
+            onPressed: () => SaleTicket.printNow(
+              context,
+              saleId: saleId,
+            ),
+            icon: const Icon(Icons.print_outlined),
+            label: const Text('Imprimir ticket'),
+          ),
+        ),
+      );
 }

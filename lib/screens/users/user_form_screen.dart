@@ -369,53 +369,72 @@ Future<bool> _confirmar() async {
     }
     return null;
   }
-
-  Future<void> _guardar() async {
-    if (_loading) return;
-    _clearMessages();
-    final error = _validar();
-    if (error != null) {
-      _showError(error);
+  Future<bool> _correoExiste() async {
+    final correo = _emailCtrl.text.trim().toLowerCase();
+    final resultado = await FirebaseFirestore.instance
+        .collection('users')
+        .where('email', isEqualTo: correo)
+        .limit(1)
+        .get(const GetOptions(source: Source.server));
+    return resultado.docs.isNotEmpty;
+  }
+ Future<void> _guardar() async {
+  if (_loading) return;
+  _clearMessages();
+  final error = _validar();
+  if (error != null) {
+    _showError(error);
+    return;
+  }
+  setState(() => _loading = true);
+  try {
+    if (await _correoExiste()) {
+      _showError('El correo electrónico ya está registrado.');
       return;
     }
+    if (!mounted) return;
     if (!await _confirmar()) return;
     if (!mounted) return;
-    setState(() => _loading = true);
-    try {
-      await UsersService().createUser(
-        name: _nameCtrl.text.trim(),
-        lastName: _lastNameCtrl.text.trim(),
-        userName: _userCtrl.text.trim().toLowerCase(),
-        email: _emailCtrl.text.trim().toLowerCase(),
-        phoneNumber: _phoneCtrl.text.trim(),
-        password: _passCtrl.text,
-        role: _role!,
-        branchIds: _role == 'Administrador'
-            ? <String>[]
-            : _branchIds.toList(),
-      );
-      if (!mounted) return;
-      _showSuccess('Usuario registrado correctamente.');
-      await Future.delayed(const Duration(seconds: 2));
-      if (!mounted) return;
-      Navigator.of(context).pop(true);
-    } on FirebaseAuthException catch (e) {
-      var mensaje = 'Error al registrar: ${e.code}';
-      if (e.code == 'email-already-in-use') {
-        mensaje = 'Ese correo ya está registrado.';
-      } else if (e.code == 'weak-password') {
-        mensaje = 'La contraseña debe tener mínimo 8 caracteres.';
-      }
-      _showError(mensaje);
-    } catch (e) {
-      debugPrint('Error al registrar usuario: $e');
-      _showError('No se pudo registrar el usuario.');
-    } finally {
-      if (mounted) {
-        setState(() => _loading = false);
-      }
+    await UsersService().createUser(
+      name: _nameCtrl.text.trim(),
+      lastName: _lastNameCtrl.text.trim(),
+      userName: _userCtrl.text.trim().toLowerCase(),
+      email: _emailCtrl.text.trim().toLowerCase(),
+      phoneNumber: _phoneCtrl.text.trim(),
+      password: _passCtrl.text,
+      role: _role!,
+      branchIds: _role == 'Administrador'
+          ? <String>[]
+          : _branchIds.toList(),
+    );
+    if (!mounted) return;
+    _showSuccess('Usuario registrado correctamente.');
+    await Future.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
+  } on FirebaseAuthException catch (e) {
+    var mensaje = 'Error al registrar: ${e.code}';
+    if (e.code == 'email-already-in-use') {
+      mensaje = 'El correo electrónico ya está registrado.';
+    } else if (e.code == 'weak-password') {
+      mensaje = 'La contraseña debe tener mínimo 8 caracteres.';
+    }
+    _showError(mensaje);
+  } on FirebaseException catch (e) {
+    if (e.code == 'permission-denied') {
+      _showError('No tienes permisos para verificar el correo.');
+    } else {
+      _showError('No se pudo completar el registro.');
+    }
+  } catch (e) {
+    debugPrint('Error al registrar usuario: $e');
+    _showError('No se pudo registrar el usuario.');
+  } finally {
+    if (mounted) {
+      setState(() => _loading = false);
     }
   }
+}
 
   InputDecoration _deco(String hint) {
     return InputDecoration(

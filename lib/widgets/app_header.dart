@@ -7,6 +7,7 @@ import '../screens/cash_closures/cash_register_history_screen.dart';
 import '../screens/cash_closures/close_cash_register_screen.dart';
 import '../screens/products/product_screen.dart';
 import '../screens/sales/sale_screen.dart';
+import '../screens/sales/sale_history_screen.dart';
 
 const Color kGreen = Color.fromARGB(255, 99, 183, 196);
 const Color kBlueUser = Color.fromARGB(255, 99, 183, 196);
@@ -221,14 +222,18 @@ class _NavButton extends StatelessWidget {
         return;
       }
        if (item.route == '/ventas') {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (_) => const SaveScreen(),
-            ),
-          );
-          return;
-        }
+        final rol = Session.user?.roleUser.toLowerCase().trim();
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) =>
+              rol == 'administrador' || rol == 'supervisor'
+                    ? const SaleHistoryScreen()
+                    : const SaveScreen(),
+          ),
+        );
+        return;
+      }
         if (!selected) {
           Navigator.pushReplacementNamed(
             context,
@@ -539,15 +544,19 @@ class _DrawerItem extends StatelessWidget {
     );
     return;
   }
- if (item.route == '/ventas') {
-  Navigator.pushReplacement(
-    context,
-    MaterialPageRoute(
-      builder: (_) => const SaveScreen(),
-    ),
-  );
-  return;
-}
+  if (item.route == '/ventas') {
+    final rol = Session.user?.roleUser.toLowerCase().trim();
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            rol == 'administrador' || rol == 'supervisor'
+                ? const SaleHistoryScreen()
+                : const SaveScreen(),
+      ),
+    );
+    return;
+  }
   Navigator.pushReplacementNamed(
     context,
     item.route,

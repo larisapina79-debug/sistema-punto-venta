@@ -7,7 +7,6 @@ class SaleDetailScreen extends StatefulWidget {
     super.key,
     required this.saleId,
   });
-
   @override
   State<SaleDetailScreen> createState() =>
       _SaleDetailScreenState();
@@ -80,7 +79,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
     }
     return value?.toString().trim() ?? '';
   }
-
   Widget _infoCard({required Widget child}) {
     return Container(
       width: double.infinity,
@@ -96,7 +94,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       child: child,
     );
   }
-
   Widget _sectionTitle(String title) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -110,7 +107,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       ),
     );
   }
-
   Widget _detailRow(
     String label,
     String value, {
@@ -154,7 +150,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       ),
     );
   }
-
   Widget _header(bool canceled) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -275,7 +270,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
         '${local.month.toString().padLeft(2, '0')}/'
         '${local.year}';
   }
-
   Widget _generalField(
     String title,
     String value, {
@@ -310,7 +304,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       ],
     );
   }
-
   Widget _generalSection(
     Map<String, dynamic> data,
     String branchId,
@@ -407,7 +400,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
             canceled ? 'Cancelada' : 'Registrada',
             fontSize: fontSize,
           );
-
           Widget mobileField(Widget child) {
             return Expanded(
               child: Padding(
@@ -488,7 +480,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       ),
     );
   }
-
   Widget _productItem(Map<String, dynamic> item) {
     final name =
         '${item['name_product'] ?? 'Producto'}';
@@ -500,66 +491,63 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
           item['unitPrice_product'] ??
           item['price'],
     );
-    final savedSubtotal = item['subtotal_product'] ??
-        item['subtotal'];
+    final discount = _number(item['discount_amount']);
+    final original = quantity * unitPrice;
+    final savedSubtotal = item['subtotal_product'] ?? item['subtotal'];
     final subtotal = savedSubtotal == null
-        ? quantity * unitPrice
+        ? original - discount
         : _number(savedSubtotal);
+    final typeName = (item['name_type'] ?? 'Unidad').toString();
+    final rawPromotion = item['promotion'];
+    final promotion = rawPromotion is Map ? rawPromotion : <String, dynamic>{};
+    final value = _number(promotion['discount_value']);
+    final promotionLabel = promotion['discount_type'] == 'percent'
+        ? '${_quantity(value)}%'
+        : _money(value > 0 ? value : discount);
     return Container(
       margin: const EdgeInsets.only(bottom: 9),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: _fieldBg,
         borderRadius: BorderRadius.circular(11),
-        border: Border.all(
-          color: const Color(0xFFE8E8E8),
-        ),
+        border: Border.all(color: const Color(0xFFE8E8E8)),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            flex: 4,
-            child: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: _textDark,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Text(
-            '${_quantity(quantity)} × ${_money(unitPrice)}',
-            maxLines: 1,
-            style: const TextStyle(
-              fontSize: 12,
-              color: _muted,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            flex: 2,
-            child: Text(
-              _money(subtotal),
-              maxLines: 1,
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-                color: _textDark,
-              ),
-            ),
-          ),
+          Text(name, style: const TextStyle(fontSize: 14,
+              fontWeight: FontWeight.w700, color: _textDark)),
+          const SizedBox(height: 6),
+          Row(children: [
+            Expanded(child: Text(
+              '${_quantity(quantity)} $typeName × ${_money(unitPrice)} c/u',
+              style: const TextStyle(fontSize: 12, color: _muted),
+            )),
+            const SizedBox(width: 8),
+            Text(_money(discount > 0 ? original : subtotal),
+                style: const TextStyle(fontSize: 14,
+                    fontWeight: FontWeight.w800, color: _textDark)),
+          ]),
+          if (discount > 0) ...[
+            const SizedBox(height: 6),
+            Text('Promoción aplicada: $promotionLabel',
+                style: const TextStyle(fontSize: 12, color: Colors.green)),
+            _detailRow('Descuento', '-${_money(discount)}',
+                valueColor: Colors.green),
+            const Divider(height: 1, color: _border),
+            _detailRow('Total del producto', _money(subtotal), emphasize: true),
+          ],
+          if (item['negative_inventory'] == true ||
+              (item['stock_after_sale'] != null &&
+                  _number(item['stock_after_sale']) < 0)) ...[
+            const SizedBox(height: 8),
+            const Text('Venta con inventario negativo. Se requería actualizar el inventario.',
+                style: TextStyle(color: Colors.red, fontSize: 12)),
+          ],
         ],
       ),
     );
   }
-
   Widget _productsSection(List<dynamic> products) {
     return _infoCard(
       child: Column(
@@ -588,7 +576,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       ),
     );
   }
-
   String _paymentName(Map<dynamic, dynamic> payment) {
     final value = payment['payment_methods_name'] ??
         payment['name_payment_methods'] ??
@@ -597,7 +584,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
         'Forma de pago';
     return value.toString();
   }
-
   Widget _paymentMethods(dynamic payments) {
     if (payments is List) {
       final items = payments.whereType<Map>().toList();
@@ -638,7 +624,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
     }
     return const SizedBox.shrink();
   }
-
   Widget _paymentSection(Map<String, dynamic> data) {
     final total = _number(data['total_sale']);
     final payments = data['payment_method'];
@@ -666,6 +651,8 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
             height: 30,
             color: _border,
           ),
+          if (_number(data['total_discount']) > 0)
+            _detailRow('Descuento total', _money(_number(data['total_discount'])), valueColor: Colors.green),
           _detailRow(
             'Total de la venta',
             _money(total),
@@ -675,7 +662,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       ),
     );
   }
-
   Widget _content(Map<String, dynamic> data) {
     final id = _branchId(
       data['id_branch'] ?? data['id_branches'],
@@ -746,7 +732,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       ),
     );
   }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(

@@ -132,9 +132,11 @@ void _changeInitialCash(double change) {
       final usersFuture = db.collection('users').get();
       final closuresSnap = await closuresFuture;
       final List<Map<String, dynamic>> branchesData =
-        (await branchesFuture)
-            .where((b) => _puedeVer(b['id']?.toString() ?? ''))
-            .toList();
+      (await branchesFuture)
+        .where((b) =>
+            b['branch_status'] == true &&
+            _puedeVer(b['id']?.toString() ?? ''))
+        .toList();
       final usersSnap = await usersFuture;
       final Map<String, String> branchNames = {};
       for (final branch in branchesData) {
@@ -282,12 +284,10 @@ void _changeInitialCash(double change) {
   Future<void> _pickDate({required bool isFrom}) async {
   final initialDate = isFrom ? _from : _to;
   DateTime tempDate = initialDate;
-
   final picked = await showDialog<DateTime>(
     context: context,
     builder: (dialogContext) {
       final theme = Theme.of(dialogContext);
-
       return Localizations.override(
         context: dialogContext,
         locale: const Locale('es', 'MX'),
@@ -694,7 +694,6 @@ Widget _periodSelector() {
   );
 }
 
-
  Widget _labeled(String label, Widget child) {
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -717,53 +716,56 @@ Widget _periodSelector() {
   );
 }
 
-  Widget _dateField({required bool isFrom}) {
-    final date = isFrom ? _from : _to;
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: () => _pickDate(isFrom: isFrom),
-      child: Container(
-        height: 46,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: _kGreen.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: _kGreen, width: 1.5),
-        ),
-        child: Row(
-          children: [
-            const Icon(
+ 
+Widget _dateField({required bool isFrom}) {
+  final date = isFrom ? _from : _to;
+
+  return InkWell(
+    borderRadius: BorderRadius.circular(14),
+    onTap: () => _pickDate(isFrom: isFrom),
+    child: Container(
+      height: 46,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: _kGreen.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _kGreen, width: 1.5),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Center(
+            child: Text(
+              _dateText(date),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: _kBlack,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Icon(
               Icons.calendar_today_outlined,
               size: 17,
               color: _kGreen,
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                _dateText(date),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: _kBlack,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
-    );
-  }
+    ),
+  );
+}
 
- 
 Widget _branchDropdown() {
   const allKey = '__all__';
-
   return LayoutBuilder(
     builder: (context, constraints) {
       final buttonWidth = constraints.maxWidth;
-
       return PopupMenuButton<String>(
         tooltip: '',
         padding: EdgeInsets.zero,
@@ -793,7 +795,6 @@ Widget _branchDropdown() {
         itemBuilder: (context) {
           String query = '';
           final searchController = TextEditingController();
-
           return [
             PopupMenuItem<String>(
               enabled: false,
@@ -813,7 +814,6 @@ Widget _branchDropdown() {
                     final selected =
                         (value == allKey && _branch == null) ||
                         value == _branch;
-
                     return InkWell(
                       borderRadius: BorderRadius.circular(8),
                       onTap: () {
@@ -901,18 +901,16 @@ Widget _branchDropdown() {
                             vertical: 12,
                           ),
                           enabledBorder: OutlineInputBorder(
-                            borderRadius:
-                                BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(12),
                             borderSide: const BorderSide(
-                              color: _kBorderLight,
-                              width: 1.2,
+                              color: Color(0xFFE0E0E0),
+                              width: 1.5,
                             ),
                           ),
                           focusedBorder: OutlineInputBorder(
-                            borderRadius:
-                                BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(12),
                             borderSide: const BorderSide(
-                              color: _kGreen,
+                              color:_kGreen,
                               width: 1.5,
                             ),
                           ),
@@ -974,16 +972,18 @@ Widget _branchDropdown() {
               color: _kGreen,
               width: 1.5,
             ),
-          ),
-          child: Row(
+          ),  
+          child: Stack(
+            alignment: Alignment.center,
             children: [
-              Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: Text(
                     _branch ?? 'Sucursales',
                     maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: _kBlack,
                       fontSize: 13,
@@ -992,11 +992,13 @@ Widget _branchDropdown() {
                   ),
                 ),
               ),
-              const SizedBox(width: 4),
-              const Icon(
-                Icons.keyboard_arrow_down_rounded,
-                color: _kGreen,
-                size: 23,
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: _kGreen,
+                  size: 23,
+                ),
               ),
             ],
           ),
@@ -1261,7 +1263,6 @@ Widget _branchDropdown() {
                                       ) ??
                                       'Sucursal';
                                   final selected = id == selectedBranchId;
-
                                   return Material(
                                     color: selected
                                         ? _kGreen.withValues(alpha: 0.12)
@@ -1342,7 +1343,6 @@ Widget _branchDropdown() {
                         ],
                       ],
                     ),
-                  
                     const SizedBox(height: 16),
                     TextField(
                       controller: _initialCashController,
@@ -2238,7 +2238,6 @@ Widget _pageButton(
 }) {
   final bool isArrow = label == '‹' || label == '›';
   final bool arrowPressed = isArrow && _pressedPageArrow == label;
-
   return Material(
     color: Colors.transparent,
     borderRadius: BorderRadius.circular(12),
@@ -2247,7 +2246,6 @@ Widget _pageButton(
       borderRadius: BorderRadius.circular(12),
       onHighlightChanged: (pressed) {
         if (!isArrow || onTap == null) return;
-
         setState(() {
           _pressedPageArrow = pressed ? label : null;
         });

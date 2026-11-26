@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
@@ -17,6 +18,27 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _loading = false;
   bool _verPassword = false;
   String _mensajeError = '';
+  Timer? _mensajeTimer;
+  void _mostrarError(String mensaje) {
+    _mensajeTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _mensajeError = mensaje;
+    });
+    _mensajeTimer = Timer(const Duration(seconds: 3), () {
+      if (!mounted) return;
+      setState(() {
+        _mensajeError = '';
+      });
+    });
+  }
+  void _limpiarError() {
+    _mensajeTimer?.cancel();
+    if (!mounted || _mensajeError.isEmpty) return;
+    setState(() {
+      _mensajeError = '';
+    });
+  }
   static const int _maxIntentos = 4;
   int _intentosFallidos = 0;
   String _ultimoUsuarioFallido = '';
@@ -42,6 +64,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
   @override
   void dispose() {
+    _mensajeTimer?.cancel();
     _userCtrl.dispose();
     _passCtrl.dispose();
     super.dispose();
@@ -107,146 +130,134 @@ void _abrirRecuperacion() {
       await AuthService().logout();
     } catch (_) {}
   }
-  Future<void> _login() async {
-    final String userName = _userCtrl.text.trim();
-    final String password = _passCtrl.text;
-    if (userName.isEmpty || password.isEmpty) {
-      setState(() {
-        _mensajeError = 'Ingresa tu usuario y contraseña';
-      });
+ 
+Future<void> _login() async {
+  final String userName = _userCtrl.text.trim();
+  final String password = _passCtrl.text;
+  if (userName.isEmpty || password.isEmpty) {
+    _mostrarError('Ingresa tu usuario y contraseña');
+    return;
+  }
+  _mensajeTimer?.cancel();
+  setState(() {
+    _loading = true;
+    _mensajeError = '';
+  });
+  try {
+    final user = await AuthService().login(
+      userName,
+      password,
+    );
+    if (!mounted) return;
+    if (user == null) {
+      _mostrarError(_registrarIntentoFallido(userName));
       return;
     }
-    setState(() {
-      _loading = true;
-      _mensajeError = '';
-    });
-    try {
-      final user = await AuthService().login(
-        userName,
-        password,
-      );
-      if (!mounted) return;
-      if (user == null) {
-        setState(() {
-          _mensajeError = _registrarIntentoFallido(userName);
-        });
-        return;
-      }
-      _intentosFallidos = 0;
-      _ultimoUsuarioFallido = '';
-      if (!user.statusUser) {
-        await _cerrarSesion();
-        if (!mounted) return;
-        setState(() {
-          _mensajeError = _mensajeUsuarioDesactivado;
-        });
-        return;
-      }
-      if (user.mustChangePassword) {
-        if (!mounted) return;
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          '/cambio-password-obligatorio',
-          (route) => false,
-        );
-        return;
-      }
-      final rol = user.roleUser.trim().toLowerCase();
-      final bool esPrivilegiado =
-          rol == 'administrador' || rol == 'supervisor';
-      if (!mounted) return;
-      debugPrint('Es admin/supervisor: $esPrivilegiado');
-      if (user.idBranches.isEmpty && !esPrivilegiado) {
-        await _cerrarSesion();
-        if (!mounted) return;
-        setState(() {
-          _mensajeError =
-              'Tu usuario no tiene una sucursal asignada. Contacta al administrador.';
-        });
-        return;
-      }
-      bool hayDesactivada = false;
-      if (rol != 'administrador') {
-        for (final ref in user.idBranches) {
-          debugPrint('Leyendo branch: ${ref.id}');
-          if (!await _sucursalActiva(ref.id)) {
-            hayDesactivada = true;
-            break;
-          }
-        }
-      }
-      if (!mounted) return;
-      if (hayDesactivada) {
-        await _cerrarSesion();
-        if (!mounted) return;
-        setState(() {
-          _mensajeError = _mensajeSucursalDesactivada;
-        });
-        return;
-      }
-      if (esPrivilegiado) {
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          '/ventas',
-          (route) => false,
-        );
-        return;
-      }
-      final branchId = user.idBranches.first.id;
-      debugPrint('Branches OK, consultando caja abierta...');
-      final cajaAbierta =
-          await CashClosureService().getOpenCashRegister(
-        idBranch: branchId,
-        idUser: user.idUser,
-      );
-      if (!mounted) return;
-      if (cajaAbierta != null && !cajaAbierta.statusClosing) {
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          '/ventas',
-          (route) => false,
-        );
-      } else {
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          '/start-cash-register',
-          (route) => false,
-        );
-      }
-    } on UsuarioDesactivadoException {
+    _intentosFallidos = 0;
+    _ultimoUsuarioFallido = '';
+    if (!user.statusUser) {
       await _cerrarSesion();
       if (!mounted) return;
-      setState(() {
-        _mensajeError = _mensajeUsuarioDesactivado;
-      });
-    } catch (e) {
+      _mostrarError(_mensajeUsuarioDesactivado);
+      return;
+    }
+    if (user.mustChangePassword) {
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        '/cambio-password-obligatorio',
+        (route) => false,
+      );
+      return;
+    }
+    final rol = user.roleUser.trim().toLowerCase();
+    final bool esPrivilegiado =
+        rol == 'administrador' || rol == 'supervisor';
+    if (user.idBranches.isEmpty && !esPrivilegiado) {
+      await _cerrarSesion();
       if (!mounted) return;
-      final texto = e.toString();
-      debugPrint('ERROR LOGIN: $texto');
-      final credencialesInvalidas =
-          texto.contains('wrong-password') ||
-          texto.contains('invalid-credential') ||
-          texto.contains('user-not-found');
-      setState(() {
-        if (texto.contains('desactivado')) {
-          _mensajeError = _mensajeUsuarioDesactivado;
-        } else if (texto.contains('too-many-requests')) {
-          _mensajeError = _mensajeSinAcceso;
-        } else if (credencialesInvalidas) {
-          _mensajeError = _registrarIntentoFallido(userName);
-        } else {
-          _mensajeError = 'Ocurrió un error al iniciar sesión: '
-              '${texto.replaceFirst('Exception: ', '')}';
+      _mostrarError(
+        'Tu usuario no tiene una sucursal asignada. '
+        'Contacta al administrador.',
+      );
+      return;
+    }
+    bool hayDesactivada = false;
+    if (rol != 'administrador') {
+      for (final ref in user.idBranches) {
+        if (!await _sucursalActiva(ref.id)) {
+          hayDesactivada = true;
+          break;
         }
-      });
-    } finally {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-        });
       }
     }
+    if (!mounted) return;
+    if (hayDesactivada) {
+      await _cerrarSesion();
+      if (!mounted) return;
+      _mostrarError(_mensajeSucursalDesactivada);
+      return;
+    }
+    if (esPrivilegiado) {
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        '/historial-ventas',
+        (route) => false,
+      );
+      return;
+    }
+    final branchId = user.idBranches.first.id;
+    final cajaAbierta =
+        await CashClosureService().getOpenCashRegister(
+      idBranch: branchId,
+      idUser: user.idUser,
+    );
+    if (!mounted) return;
+    if (cajaAbierta != null && !cajaAbierta.statusClosing) {
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        '/ventas',
+        (route) => false,
+      );
+    } else {
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        '/start-cash-register',
+        (route) => false,
+      );
+    }
+  } on UsuarioDesactivadoException {
+    await _cerrarSesion();
+    if (!mounted) return;
+    _mostrarError(_mensajeUsuarioDesactivado);
+  } catch (e) {
+    if (!mounted) return;
+    final texto = e.toString();
+    debugPrint('ERROR LOGIN: $texto');
+    final credencialesInvalidas =
+        texto.contains('wrong-password') ||
+        texto.contains('invalid-credential') ||
+        texto.contains('user-not-found');
+    if (texto.contains('desactivado')) {
+      _mostrarError(_mensajeUsuarioDesactivado);
+    } else if (texto.contains('too-many-requests')) {
+      _mostrarError(_mensajeSinAcceso);
+    } else if (credencialesInvalidas) {
+      _mostrarError(_registrarIntentoFallido(userName));
+    } else {
+      _mostrarError(
+        'Ocurrió un error al iniciar sesión: '
+        '${texto.replaceFirst('Exception: ', '')}',
+      );
+    }
+  } finally {
+    if (mounted) {
+      setState(() {
+        _loading = false;
+      });
+    }
   }
+}
+
   Widget _title({
     bool desktop = false,
   }) {
@@ -376,6 +387,9 @@ void _abrirRecuperacion() {
             controller: controller,
             obscureText: obscure ? !_verPassword : false,
             cursorColor: _greenText,
+              onChanged: (_) {
+              _limpiarError();
+            },
             onSubmitted: (_) {
               if (obscure && !_loading) {
                 _login();

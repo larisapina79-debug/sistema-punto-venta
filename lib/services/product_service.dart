@@ -3,12 +3,12 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
+
 class ProductService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final String _collection = 'products';
   final String _collectionCategorias = 'categories';
   final String _collectionTiposVenta = 'product_types';
-
   Map<String, dynamic> _mapDoc(
     DocumentSnapshot<Map<String, dynamic>> doc,
   ) {
@@ -17,7 +17,6 @@ class ProductService {
       ...?doc.data(),
     };
   }
-
   double _toDouble(dynamic value, {double fallback = 0}) {
     if (value is num) return value.toDouble();
     return double.tryParse(
@@ -42,6 +41,7 @@ class ProductService {
               fallback: 1,
             ),
             'status': tipo['status'] != false,
+              if (tipo['promotion'] is Map) 'promotion': Map<String, dynamic>.from(tipo['promotion']),
           };
         })
         .toList();
@@ -55,6 +55,7 @@ class ProductService {
     if (bytes.isEmpty) {
       throw Exception('La imagen está vacía.');
     }
+
     final bool isPng = bytes.length >= 8 &&
         bytes[0] == 0x89 &&
         bytes[1] == 0x50 &&
@@ -82,7 +83,7 @@ class ProductService {
     final Uint8List output = conTransparencia
         ? Uint8List.fromList(img.encodePng(resized))
         : Uint8List.fromList(
-            img.encodeJpg(resized, quality: 70),
+          img.encodeJpg(resized, quality: 70),
           );
     final String mime =
         conTransparencia ? 'image/png' : 'image/jpeg';
@@ -234,6 +235,7 @@ class ProductService {
         'allows_decimal': tipo['allows_decimal'] == true,
         'units_per_sale': equivalencia,
         'status': tipo['status'] != false,
+              if (tipo['promotion'] is Map) 'promotion': Map<String, dynamic>.from(tipo['promotion']),
       });
     }
     await _db.collection(_collection).doc(idProducto).update({
@@ -346,7 +348,6 @@ class ProductService {
         );
       }
     }
-
     final nombre = nameProduct.trim();
     if (nombre.isEmpty) {
       throw Exception('El nombre del producto es obligatorio.');
@@ -472,7 +473,7 @@ class ProductService {
     });
     return doc.id;
   }
-
+  
   Future<void> actualizarTipoVenta({
     required String idTipo,
     required String nameType,
@@ -523,7 +524,6 @@ class ProductService {
     final doc =
         await _db.collection(_collectionCategorias).doc(idCategoria).get();
     if (!doc.exists) return null;
-
     return _mapDoc(doc);
   }
 
@@ -593,7 +593,6 @@ class ProductService {
       'status_category': estado,
     });
   }
-
   Future<int> contarCategorias() async {
     final snapshot =
         await _db.collection(_collectionCategorias).count().get();

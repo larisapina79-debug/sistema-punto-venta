@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:image/image.dart' as img;
 import '../../../services/auth_service.dart';
 import '../../../services/product_service.dart';
 import '../../../widgets/save.dart';
@@ -17,8 +19,6 @@ const Color _hintGrey = Color(0xFF9E9E9E);
 const Color _mutedGrey = Color(0xFF757575);
 const Color _cancel = Color(0xFFF4512A);
 const Color _disabledFill = Color(0xFFF7F8F9);
-
-
 class PrimeraLetraMayusculaFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
@@ -39,7 +39,6 @@ class PrimeraLetraMayusculaFormatter extends TextInputFormatter {
     return newValue.copyWith(text: nuevoTexto);
   }
 }
-
 class ProductDetailScreen extends StatefulWidget {
   final String productId;
   const ProductDetailScreen({
@@ -49,7 +48,6 @@ class ProductDetailScreen extends StatefulWidget {
   @override
   State<ProductDetailScreen> createState() => _ProductDetailScreenState();
 }
-
 class _ProductDetailScreenState extends State<ProductDetailScreen> {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final ProductService _service = ProductService();
@@ -60,7 +58,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   final TextEditingController _descriptionController = TextEditingController();
   final TextEditingController _newCategoryController = TextEditingController();
   final TextEditingController _newTypeController = TextEditingController();
-  final TextEditingController _newUnitController = TextEditingController();
   final TextEditingController _stockController =  TextEditingController(text: '0');
   final FocusNode _stockFocusNode = FocusNode();
   final Map<String, TextEditingController> _priceControllers = {};
@@ -105,9 +102,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   bool _guardando = false;
   bool _creatingCategory = false;
   bool _creatingType = false;
-  bool _creatingUnit = false;
   bool _categoriaAbierta = false;
-  bool _unidadAbierta = false;
   bool _sucursalAbierta = false;
   bool _tiposAbiertos = false;
   String _typeQuery = '';
@@ -143,6 +138,396 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   if (t.isEmpty) return t;
   return t[0].toUpperCase() + t.substring(1);
 }
+  String _normalizar(String texto) {
+    const con = 'áàäâéèëêíìïîóòöôúùüûñ';
+    const sin = 'aaaaeeeeiiiioooouuuun';
+    var s = texto.toLowerCase().trim();
+    for (var i = 0; i < con.length; i++) {
+      s = s.replaceAll(con[i], sin[i]);
+    }
+    return s.replaceAll(RegExp(r'\s+'), ' ');
+  }
+
+  Future<String?> _buscarDuplicado({
+    required String name,
+    required String description,
+    required String barcode,
+    required Iterable<String> branchIds,
+    String? excluirProductId,
+  }) async {
+    final claveNombre = _normalizar('$name $description');
+    final codigo = barcode.trim().toLowerCase();
+    final productos = await _db.collection('products').get();
+    final motivos = <String, String>{}; // idProducto -> motivo
+    for (final doc in productos.docs) {
+      if (doc.id == excluirProductId) continue;
+      final d = doc.data();
+      final mismoCodigo =
+          (d['barcode'] ?? '').toString().trim().toLowerCase() == codigo;
+      final mismoNombre = _normalizar(
+            '${d['name_product'] ?? ''} ${d['description_product'] ?? ''}',
+          ) ==
+          claveNombre;
+      if (mismoCodigo) {
+        motivos[doc.id] = 'código de barras';
+      } else if (mismoNombre) {
+        motivos[doc.id] = 'nombre y descripción';
+      }
+    }
+    if (motivos.isEmpty) return null;
+    for (final branchId in branchIds) {
+      final inv = await _db
+          .collection('inventory')
+          .where('id_branches', isEqualTo: branchId)
+          .get();
+      for (final doc in inv.docs) {
+        final idProducto = (doc.data()['id_products'] ?? '').toString();
+        if (motivos.containsKey(idProducto)) {
+          final sucursal = _allBranches.firstWhere(
+            (b) => b['id'].toString() == branchId,
+            orElse: () => <String, dynamic>{},
+          );
+          final nombreSucursal =
+              (sucursal['branch_name'] ?? 'esta sucursal').toString();
+          return 'Ya existe un producto con el mismo ${motivos[idProducto]} en $nombreSucursal.';
+        }
+      }
+    }
+    return null;
+  }
+
+  Widget _promotionSection(Map<String, dynamic> item, {required bool locked}) {
+    final promo = item['promotion'] is Map
+        ? Map<String, dynamic>.from(item['promotion'] as Map)
+        : <String, dynamic>{};
+    final enabled = promo['enabled'] == true;
+    final minQty = (promo['min_quantity'] as num?)?.toInt() ?? 1;
+    final discount = (promo['discount_value'] as num?)?.toDouble() ?? 0;
+    final percentage = promo['discount_type'] != 'amount';
+    final label = enabled
+        ? 'Desde $minQty unidades: ${percentage ? '${discount.toStringAsFixed(discount == discount.roundToDouble() ? 0 : 2)}%' : '\$${_promotionMoney(discount)}'} de descuento'
+        : 'Sin promoción';
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _teal.withValues(alpha: 0.07),
+        border: Border.all(color: _teal, width: 1.2),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.local_offer_outlined, color: _teal, size: 21),
+          const SizedBox(width: 8),
+          const Expanded(child: Text('Promoción / descuento',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _textDark))),
+          if (!locked)
+            OutlinedButton(
+              onPressed: () => _editPromotion(item),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _textDark,
+                backgroundColor: _teal.withValues(alpha: 0.12),
+                side: const BorderSide(color: _teal, width: 1.5),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: Text(enabled ? 'Editar' : 'Agregar',
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+          if (enabled && !locked)
+            IconButton(
+              tooltip: 'Eliminar promoción',
+              onPressed: () => setState(() => item.remove('promotion')),
+              icon: const Icon(Icons.delete_outline, color: _red),
+            ),
+        ]),
+        Text(label, style: const TextStyle(color: _hintGrey, fontSize: 13)),
+      ]),
+    );
+  }
+
+  String _promotionMoney(double value) {
+    final parts = value.toStringAsFixed(2).split('.');
+    final whole = parts[0].replaceAllMapped(
+        RegExp(r'\B(?=(\d{3})+(?!\d))'), (match) => ',');
+    return '$whole.${parts[1]}';
+  }
+
+  Future<void> _editPromotion(Map<String, dynamic> item) async {
+    final current = item['promotion'] is Map
+        ? Map<String, dynamic>.from(item['promotion'] as Map)
+        : <String, dynamic>{};
+    final quantityController = TextEditingController(
+        text: ((current['min_quantity'] as num?)?.toInt() ?? 6).toString());
+    final initialDiscount = (current['discount_value'] as num?)?.toDouble() ?? 10;
+    final initialType = current['discount_type'] == 'amount' ? 'amount' : 'percent';
+    final valueController = TextEditingController(
+      text: initialType == 'percent'
+          ? initialDiscount.toStringAsFixed(0)
+          : _promotionMoney(initialDiscount),
+    );
+    var type = current['discount_type'] == 'amount' ? 'amount' : 'percent';
+    String? error;
+    bool discountExpanded = false;
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, updateDialog) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14),
+              side: const BorderSide(color: _teal, width: 1.5)),
+          title: const Text('Promoción', style: TextStyle(fontSize: 18, color: _textDark)),
+          content: SizedBox(
+            width: 360,
+            child: SingleChildScrollView(child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Cantidad mínima de esta forma de venta',
+                    style: TextStyle(color: _textDark, fontSize: 13)),
+                const SizedBox(height: 7),
+                TextField(
+                  controller: quantityController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: InputDecoration(
+                    hintText: 'Ejemplo: 6',
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: _borderGrey)),
+                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: _teal, width: 1.5)),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text('Tipo de descuento', style: TextStyle(color: _textDark, fontSize: 13)),
+                const SizedBox(height: 7),
+                Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: discountExpanded ? _teal : _borderGrey,
+                      width: discountExpanded ? 1.5 : 1,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => updateDialog(
+                          () => discountExpanded = !discountExpanded,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 15, vertical: 16,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  type == 'percent'
+                                      ? 'Porcentaje (%)'
+                                      : 'Cantidad fija (\$)',
+                                  style: const TextStyle(
+                                    color: _textDark, fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                discountExpanded
+                                    ? Icons.keyboard_arrow_up_rounded
+                                    : Icons.keyboard_arrow_down_rounded,
+                                color: _teal,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (discountExpanded) ...[
+                        const Divider(height: 1, color: _borderGrey),
+                        for (final option in const [
+                          ('percent', 'Porcentaje (%)'),
+                          ('amount', 'Cantidad fija (\$)'),
+                        ])
+                          InkWell(
+                            onTap: () => updateDialog(() {
+                              if (type != option.$1) {
+                                final raw = double.tryParse(
+                                  valueController.text.replaceAll(',', ''),
+                                ) ?? 0;
+                                type = option.$1;
+                                valueController.value = TextEditingValue(
+                                  text: type == 'percent'
+                                      ? raw.round().toString()
+                                      : _promotionMoney(raw),
+                                );
+                              }
+                            }),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 15, vertical: 12,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    type == option.$1
+                                        ? Icons.check_circle_rounded
+                                        : Icons.radio_button_unchecked_rounded,
+                                    color: type == option.$1
+                                        ? _teal : _borderGrey,
+                                    size: 23,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Text(option.$2, style: const TextStyle(
+                                    color: _textDark, fontSize: 14,
+                                  )),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(type == 'percent' ? 'Descuento (%)' : 'Descuento (\$)',
+                    style: const TextStyle(color: _textDark, fontSize: 13)),
+                const SizedBox(height: 7),
+                TextField(
+                  controller: valueController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    TextInputFormatter.withFunction((oldValue, newValue) {
+                      final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+                      if (digits.isEmpty) {
+                        return const TextEditingValue(text: '');
+                      }
+                      final number = int.tryParse(digits) ?? 0;
+                      final formatted = type == 'percent'
+                          ? number.toString()
+                          : _promotionMoney(number.toDouble());
+                      return TextEditingValue(
+                        text: formatted,
+                        selection: TextSelection.collapsed(
+                          offset: formatted.length,
+                        ),
+                      );
+                    }),
+                  ],
+                  decoration: InputDecoration(
+                    hintText: type == 'percent' ? 'Ejemplo: 10' : 'Ejemplo: 50.00',
+                    suffixIconConstraints: const BoxConstraints(
+                      minWidth: 40, minHeight: 50,
+                    ),
+                    suffixIcon: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkWell(
+                          onTap: () => updateDialog(() {
+                            final currentValue = double.tryParse(
+                              valueController.text.replaceAll(',', ''),
+                            ) ?? 0;
+                            final next = type == 'percent'
+                                ? (currentValue + 1).clamp(0, 100).toDouble()
+                                : currentValue + 1;
+                            final formatted = type == 'percent'
+                                ? next.toInt().toString()
+                                : _promotionMoney(next);
+                            valueController.value = TextEditingValue(
+                              text: formatted,
+                              selection: TextSelection.collapsed(
+                                offset: formatted.length,
+                              ),
+                            );
+                          }),
+                          child: const Icon(Icons.keyboard_arrow_up_rounded,
+                            color: _teal, size: 22),
+                        ),
+                        InkWell(
+                          onTap: () => updateDialog(() {
+                            final currentValue = double.tryParse(
+                              valueController.text.replaceAll(',', ''),
+                            ) ?? 0;
+                            final next = (currentValue - 1).clamp(0, double.infinity).toDouble();
+                            final formatted = type == 'percent'
+                                ? next.toInt().toString()
+                                : _promotionMoney(next);
+                            valueController.value = TextEditingValue(
+                              text: formatted,
+                              selection: TextSelection.collapsed(
+                                offset: formatted.length,
+                              ),
+                            );
+                          }),
+                          child: const Icon(Icons.keyboard_arrow_down_rounded,
+                            color: _teal, size: 22),
+                        ),
+                      ],
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: _borderGrey),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: _teal, width: 1.5),
+                    ),
+                  ),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(error!, style: const TextStyle(color: _red, fontSize: 12)),
+                ],
+                const SizedBox(height: 10),
+                const Text('Opcional. Puedes editar o eliminar esta promoción cuando termine.',
+                    style: TextStyle(color: _hintGrey, fontSize: 12)),
+              ],
+            )),
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              style: OutlinedButton.styleFrom(foregroundColor: _red,
+                  side: const BorderSide(color: _red),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+              child: const Text('Cancelar'),
+            ),
+            OutlinedButton(
+              onPressed: () {
+                final q = int.tryParse(quantityController.text.trim());
+                final v = double.tryParse(valueController.text.trim().replaceAll(',', ''));
+                if (q == null || q < 2 || v == null || !v.isFinite ||
+                    v <= 0 || (type == 'percent' && v > 100)) {
+                  updateDialog(() => error = 'Ingresa una cantidad mínima de 2 y un descuento válido.');
+                  return;
+                }
+                Navigator.pop(dialogContext, <String, dynamic>{
+                  'enabled': true,
+                  'min_quantity': q,
+                  'discount_type': type,
+                  'discount_value': v,
+                });
+              },
+              style: OutlinedButton.styleFrom(
+                  foregroundColor: _textDark,
+                  backgroundColor: _teal.withValues(alpha: 0.12),
+                  side: const BorderSide(color: _teal, width: 1.5),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    quantityController.dispose();
+    valueController.dispose();
+    if (result != null && mounted) {
+      setState(() => item['promotion'] = result);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -155,7 +540,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     _descriptionController.dispose();
     _newCategoryController.dispose();
     _newTypeController.dispose();
-    _newUnitController.dispose();
     _stockController.dispose();
     for (final controller in _stockControllersByBranch.values) {
       controller.dispose();
@@ -412,6 +796,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         'allows_decimal': true,
         'units_per_sale': ups > 0 ? ups : 1.0,
         'status': mapa['status'] != false,
+        if (mapa['promotion'] is Map) 'promotion': Map<String, dynamic>.from(mapa['promotion']),
       };
     }).toList();
   }
@@ -514,124 +899,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     }
   }
 
-  Map<String, dynamic>? get _unidadSeleccionada {
-    for (final unit in _units) {
-      if (unit['id'].toString() == _selectedUnitId) return unit;
-    }
-    return null;
-  }
-  String get _nombreUnidad =>
-      (_unidadSeleccionada?['name_unit'] ?? '').toString();
-  String get _simboloUnidad {
-    final symbol =
-        (_unidadSeleccionada?['symbol_unit'] ?? '').toString().trim();
-    return symbol.isNotEmpty ? symbol : _nombreUnidad;
-  }
-  Future<String?> _pedirSimboloUnidad(String nombre) async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'Crear unidad de inventario',
-          style: TextStyle(color: _textDark, fontWeight: FontWeight.w700),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Unidad: $nombre',
-                style: const TextStyle(
-                    color: _textDark, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 14),
-            const Text(
-              'Escribe el símbolo que se mostrará en las existencias.',
-              style: TextStyle(color: _hintGrey, fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: 'Ej. kg, g, l, ml, pza',
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: _borderGrey),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: _borderGrey),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: _teal, width: 1.5),
-                ),
-              ),
-            ),
-          ],
-        ),
-        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            style: _cancelStyle,
-            child: const Text('Cancelar'),
-          ),
-          OutlinedButton(
-            onPressed: () {
-              final symbol = controller.text.trim();
-              if (symbol.isNotEmpty) Navigator.of(dialogContext).pop(symbol);
-            },
-            style: _acceptStyle,
-            child: const Text('Aceptar'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    return result;
-  }
-  Future<void> _createUnit() async {
-    if (_bloqueado || _creatingUnit) return;
-    final name = _capitalizar(_newUnitController.text);
-    if (name.isEmpty) {
-      _showError('Escribe el nombre de la unidad de inventario.');
-      return;
-    }
-    setState(() => _creatingUnit = true);
-    try {
-      final key = name.toLowerCase();
-      final existing = _units.where((u) => u['id'].toString() == key);
-      if (existing.isEmpty) {
-        final symbol = await _pedirSimboloUnidad(name);
-        if (symbol == null || symbol.trim().isEmpty) return;
-        _units.add(<String, dynamic>{
-          'id': key,
-          'name_unit': name,
-          'symbol_unit': symbol.trim(),
-          'status_unit': true,
-        });
-      }
-      if (!mounted) return;
-      setState(() {
-        _selectedUnitId = key;
-        _unidadAbierta = false;
-      });
-      _newUnitController.clear();
-      _showSuccess('Unidad de inventario seleccionada correctamente.');
-    } catch (e) {
-      debugPrint('Error al crear unidad: $e');
-      _showError('No se pudo crear la unidad de inventario.');
-    } finally {
-      if (mounted) setState(() => _creatingUnit = false);
-    }
-  }
   Future<void> _createType() async {
     if (_bloqueado || _creatingType) return;
     final name = _capitalizar(_newTypeController.text);
@@ -788,28 +1055,28 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         const SizedBox(height: 8),
        TextField(
         controller: controller,
-        enabled: !_bloqueado,
+        enabled: !_bloqueado && _puedeModificarPrecios,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         onTapOutside: (_) {
-          normalizarPrecio();
+          if (!_bloqueado && _puedeModificarPrecios) normalizarPrecio();
           FocusManager.instance.primaryFocus?.unfocus();
         },
         onEditingComplete: () {
-         normalizarPrecio();
+          if (!_bloqueado && _puedeModificarPrecios) normalizarPrecio();
           FocusManager.instance.primaryFocus?.unfocus();
         },
         inputFormatters: [
           FilteringTextInputFormatter.allow(RegExp(r'[\d.,]')),
-          LengthLimitingTextInputFormatter(10),
+          LengthLimitingTextInputFormatter(15),
         ],
           onChanged: (value) => _updateSalePrice(clave, value),
           style: const TextStyle(fontSize: 15, color: _textDark),
           decoration: InputDecoration(
-            hintText: 'Ej. 25.00',
+            hintText: 'Ej. 1,000.00',
             hintStyle: const TextStyle(color: _hintGrey, fontSize: 14),
             prefixText: '\$ ',
             filled: true,
-            fillColor: _bloqueado ? _disabledFill : Colors.white,
+            fillColor: _bloqueado || !_puedeModificarPrecios ? _disabledFill : Colors.white,
             suffixIcon: SizedBox(
               width: 40,
               child: Column(
@@ -904,27 +1171,17 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     final valor = double.tryParse(
       controller.text.trim().replaceAll(',', '.'),
     ) ?? 1.0;
-
     final unidades = valor.isFinite && valor >= 1 ? valor : 1.0;
-
     final texto = unidades == unidades.roundToDouble()
         ? unidades.toInt().toString()
         : unidades.toString();
-
     controller.value = TextEditingValue(
       text: texto,
       selection: TextSelection.collapsed(offset: texto.length),
     );
-
     _updateUnitsPerSale(clave, texto);
     setState(() {});
   }
-    final cantidad =
-        double.tryParse(controller.text.trim().replaceAll(',', '.')) ?? 1;
-    final cantidadTexto = cantidad == cantidad.roundToDouble()
-        ? cantidad.toInt().toString()
-        : cantidad.toString();
-    final unidad = _unidadSeleccionada == null ? 'unidades' : _simboloUnidad;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -935,13 +1192,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             fontWeight: FontWeight.w500,
             color: _textDark,
           ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Escribe cuántas unidades del inventario se descuentan cada vez '
-          'que vendes 1 $typeName. Si vendes por pieza, déjalo en 1. '
-          'Si vendes una caja de 12, pon 12.',
-          style: const TextStyle(color: _hintGrey, fontSize: 12, height: 1.4),
         ),
         const SizedBox(height: 8),
         TextField(
@@ -1027,34 +1277,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               borderRadius: BorderRadius.circular(10),
               borderSide: const BorderSide(color: _teal, width: 1.6),
             ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          decoration: BoxDecoration(
-            color: _teal.withValues(alpha: 0.10),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.info_outline_rounded,
-                  color: Color(0xFF757575), size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Al vender 1 $typeName se descontarán $cantidadTexto '
-                  '$unidad del inventario.',
-                  style: const TextStyle(
-                    color: _textDark,
-                    fontSize: 12,
-                    height: 1.4,
-                  ),
-                ),
-              ),
-            ],
           ),
         ),
       ],
@@ -1257,12 +1479,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             final active = item['status'] == true;
             return Container(
               key: ValueKey(clave),
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(13),
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: Colors.white,
-                border: Border.all(color: active ? _teal : _borderGrey),
-                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: _teal, width: 1.5),
+                borderRadius: BorderRadius.circular(15),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1270,78 +1492,99 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   Row(
                     children: [
                       Container(
-                        width: 38,
-                        height: 38,
+                        width: 46,
+                        height: 46,
                         decoration: BoxDecoration(
                           color: _teal.withValues(alpha: 0.13),
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(13),
                         ),
-                        child: const Icon(Icons.sell_outlined, color: _teal),
+                        child: const Icon(Icons.sell_outlined, color: _teal, size: 26),
                       ),
-                      const SizedBox(width: 11),
+                      const SizedBox(width: 14),
                       Expanded(
                         child: Text(
                           name,
                           style: const TextStyle(
                             color: _textDark,
+                            fontSize: 17,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
-                      PopupMenuButton<String>(
-                        enabled: !_bloqueado,
-                        onSelected: (value) {
-                          if (value == 'toggle') {
-                            setState(() {
-                              item['status'] = item['status'] != true;
-                            });
-                          } else if (value == 'remove') {
-                            _quitarTipoPorClave(clave);
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: 'toggle',
-                            child: Text(
-                              active ? 'Desactivar' : 'Activar',
-                            ),
-                          ),
-                          const PopupMenuItem(
-                            value: 'remove',
-                            child: Text('Quitar del producto'),
-                          ),
-                        ],
-                      ),
                     ],
                   ),
-                  const SizedBox(height: 14),
-                  _priceField(clave, name),
-                  const SizedBox(height: 8),
-                  _unitsField(clave, name),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Icon(
-                        active
-                            ? Icons.check_circle_outline
-                            : Icons.pause_circle_outline,
-                        color: active ? _teal : _hintGrey,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        active ? 'Disponible para vender' : 'No disponible',
-                        style: TextStyle(
-                          color: active ? _textDark : _hintGrey,
-                          fontSize: 12,
+                  const SizedBox(height: 18),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      if (constraints.maxWidth < 245) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _priceField(clave, name),
+                            const SizedBox(height: 12),
+                            _unitsField(clave, name),
+                          ],
+                        );
+                      }
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _priceField(clave, name)),
+                          const SizedBox(width: 14),
+                          Expanded(child: _unitsField(clave, name)),
+                        ],
+                      );
+                    },
+                  ),
+                  _promotionSection(item, locked: _bloqueado),
+                  const SizedBox(height: 16),
+                  InkWell(
+                    onTap: _bloqueado
+                        ? null
+                        : () => setState(() => item['status'] = !active),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Row(
+                      children: [
+                        Icon(
+                          active
+                              ? Icons.check_circle_outline_rounded
+                              : Icons.radio_button_unchecked_rounded,
+                          color: _teal,
+                          size: 21,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 9),
+                        Text(
+                          active ? 'Disponible para vender' : 'No disponible',
+                          style: const TextStyle(color: _textDark, fontSize: 14),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             );
           }),
+        if (_saleTypes.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            decoration: BoxDecoration(
+              color: _teal.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline_rounded, color: _mutedGrey, size: 20),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Las unidades que incluye cada forma de venta se descontarán del inventario al vender.',
+                    style: TextStyle(color: _textDark, fontSize: 13, height: 1.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -1350,36 +1593,89 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       (_nuevaImagenBytes != null || _imagenUrl.trim().isNotEmpty);
   Future<void> _selectImage() async {
     if (_bloqueado) return;
+    ImageSource? source;
+    final plataforma = Theme.of(context).platform;
+    if (!kIsWeb &&
+        (plataforma == TargetPlatform.android ||
+         plataforma == TargetPlatform.iOS)) {
+      source = await showModalBottomSheet<ImageSource>(
+        context: context,
+        backgroundColor: Colors.white,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        ),
+        builder: (sheetContext) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('Imagen del producto',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.camera_alt_outlined, color: _teal),
+                  title: const Text('Tomar foto'),
+                  onTap: () => Navigator.pop(sheetContext, ImageSource.camera),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.photo_library_outlined, color: _teal),
+                  title: const Text('Seleccionar de galería'),
+                  onTap: () => Navigator.pop(sheetContext, ImageSource.gallery),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } else {
+      source = ImageSource.gallery;
+    }
+    if (source == null || !mounted) return;
+    await _pickProductImage(source);
+  }
+
+  Future<void> _pickProductImage(ImageSource source) async {
     try {
       final selected = await _picker.pickImage(
-        source: ImageSource.gallery,
+        source: source,
         maxWidth: 800,
         maxHeight: 800,
+        imageQuality: 90,
       );
       if (selected == null || !mounted) return;
-      if (!selected.name.toLowerCase().endsWith('.png')) {
-        _showError('Solo se permiten imágenes PNG.');
+      final XFile imagenElegida = selected;
+      final bytes = await imagenElegida.readAsBytes();
+      if (bytes.isEmpty) {
+        _showError('No se pudo leer la imagen.');
         return;
       }
-      final bytes = await selected.readAsBytes();
-      const signature = [137, 80, 78, 71, 13, 10, 26, 10];
-      final valid = bytes.length >= signature.length &&
-          List<int>.generate(signature.length, (i) => bytes[i]).toString() ==
-              signature.toString();
-      if (!valid) {
-        _showError('El archivo seleccionado no es una imagen PNG válida.');
+      final decoded = img.decodeImage(bytes);
+      if (decoded == null) {
+        _showError('Selecciona una imagen válida.');
         return;
       }
+      final pngBytes = Uint8List.fromList(img.encodePng(decoded));
+      final pngFile = XFile.fromData(
+        pngBytes,
+        name: 'producto_${DateTime.now().millisecondsSinceEpoch}.png',
+        mimeType: 'image/png',
+      );
+      if (!mounted) return;
       setState(() {
-        _nuevaImagen = selected;
-        _nuevaImagenBytes = bytes;
+        _nuevaImagen = pngFile;
+        _nuevaImagenBytes = pngBytes;
         _quitarImagen = false;
       });
     } catch (e) {
       debugPrint('Error al seleccionar imagen: $e');
-      _showError('No se pudo seleccionar la imagen.');
+      if (!mounted) return;
+      _showError('No se pudo obtener la imagen.');
     }
   }
+
   void _removeImage() {
     if (_bloqueado) return;
     setState(() {
@@ -1452,7 +1748,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         ),
         SizedBox(height: 10),
         Text(
-          'Agregar imagen PNG',
+          'Agregar imagen',
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w600,
@@ -1461,7 +1757,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         ),
         SizedBox(height: 5),
         Text(
-          'Toca aquí para elegir una imagen',
+          'Toca para tomar foto o seleccionar una imagen',
           style: TextStyle(
             color: _hintGrey,
             fontSize: 13,
@@ -1476,24 +1772,26 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     final vacio = _editando ? _placeholderAgregarImagen() : _iconoSinImagen();
     Widget contenido;
     if (_nuevaImagenBytes != null) {
-      contenido = Padding(
-        padding: const EdgeInsets.all(8),
+      contenido = Container(
+        color: Colors.white,
+        padding: const EdgeInsets.all(12),
+        alignment: Alignment.center,
         child: Image.memory(
           _nuevaImagenBytes!,
-          fit: BoxFit.contain,
           width: double.infinity,
           height: double.infinity,
+          fit: BoxFit.contain,
+          alignment: Alignment.center,
+          filterQuality: FilterQuality.high,
           gaplessPlayback: true,
         ),
       );
     } else if (tiene) {
-      contenido = Padding(
-        padding: const EdgeInsets.all(8),
-        child: _imagenGuardada(
-          _imagenUrl,
-          BoxFit.contain,
-          vacio,
-        ),
+      contenido = Container(
+        color: Colors.white,
+        padding: const EdgeInsets.all(12),
+        alignment: Alignment.center,
+        child: _imagenGuardada(_imagenUrl, BoxFit.contain, vacio),
       );
     } else {
       contenido = vacio;
@@ -1871,57 +2169,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     );
   }
 
-  Widget _selectorUnidadInventario() {
-    final query = _newUnitController.text.trim().toLowerCase();
-    final options = _units.where((item) {
-      final name = (item['name_unit'] ?? '').toString().toLowerCase();
-      final symbol = (item['symbol_unit'] ?? '').toString().toLowerCase();
-      return item['status_unit'] != false &&
-          (name.contains(query) || symbol.contains(query));
-    }).toList();
-    final exacta = _units.any((item) =>
-        (item['name_unit'] ?? '').toString().trim().toLowerCase() == query &&
-        query.isNotEmpty &&
-        item['status_unit'] != false);
-    final unit = _unidadSeleccionada;
-    final selected = unit == null
-        ? null
-        : '${unit['name_unit']} (${unit['symbol_unit'] ?? unit['name_unit']})';
-    return _selectorLista(
-      titulo: 'Unidad de inventario',
-      textoSeleccionado: selected,
-      placeholder: 'Selecciona una unidad',
-      abierto: _unidadAbierta,
-      onToggle: () => setState(() {
-        _unidadAbierta = !_unidadAbierta;
-        if (!_unidadAbierta) _newUnitController.clear();
-      }),
-      controller: _newUnitController,
-      hint: 'Buscar unidad o crear nueva...',
-      options: options,
-      nameOf: (item) {
-        final name = (item['name_unit'] ?? '').toString();
-        final symbol = (item['symbol_unit'] ?? '').toString();
-        return symbol.isEmpty ? name : '$name ($symbol)';
-      },
-      idOf: (item) => item['id'].toString(),
-      selectedId: _selectedUnitId,
-      query: query,
-      exacta: exacta,
-      creando: _creatingUnit,
-      onCreate: _createUnit,
-      createLabel: 'Crear unidad',
-      onSelect: (item) {
-        setState(() {
-          _selectedUnitId = item['id'].toString();
-          _unidadAbierta = false;
-          _newUnitController.clear();
-        });
-        _clearMessages();
-      },
-    );
-  }
-
   Future<DateTime?> _mostrarCalendario({
     required DateTime fechaInicial,
     required DateTime fechaMinima,
@@ -2077,8 +2324,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        _selectorUnidadInventario(),
-        const SizedBox(height: 16),
         if (!_esEmpleado) ...[
           const Text('Sucursales del producto', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: _textDark)),
           const SizedBox(height: 8),
@@ -2097,10 +2342,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               margin: const EdgeInsets.only(top: 6),
               constraints: const BoxConstraints(maxHeight: 220),
               decoration: BoxDecoration(
-                color: Colors.white,
-                border: Border.all(color: _borderGrey),
-                borderRadius: BorderRadius.circular(12),
-              ),
+                  color: Colors.white,
+                  border: Border.all(color: _teal, width: 1.5),
+                  borderRadius: BorderRadius.circular(12),
+                ),
               child: ListView(
                 shrinkWrap: true,
                 children: _branches.map((branch) {
@@ -2171,7 +2416,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           final branch = (_allBranches.where((b) => b['id'].toString() == id).isEmpty ? null : _allBranches.firstWhere((b) => b['id'].toString() == id));
           final branchName = (branch?['branch_name'] ?? 'Sucursal').toString();
           final controller = _stockControllersByBranch.putIfAbsent(id, () => TextEditingController(text: '0'));
-          final stockLabel = _unidadSeleccionada == null ? 'Stock - $branchName' : 'Stock - $branchName ($_simboloUnidad)';
+          final stockLabel = 'Stock - $branchName';
           return Padding(padding: const EdgeInsets.only(bottom: 14), child: _campo(
             titulo: stockLabel, controller: controller, hint: 'Ej. 1.5', keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d.,]')), LengthLimitingTextInputFormatter(15)],
@@ -2181,7 +2426,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             ])),
           ));
         }),
-        Text(_unidadSeleccionada == null ? 'Indica las existencias de cada sucursal. Selecciona una unidad de inventario.' : 'Indica las existencias de cada sucursal en $_nombreUnidad ($_simboloUnidad).', style: const TextStyle(color: _hintGrey, fontSize: 12, height: 1.4)),
+        const Text('Indica las existencias de cada sucursal.', style: TextStyle(color: _hintGrey, fontSize: 12, height: 1.4)),
         const SizedBox(height: 16),
         _dateField(
           label: 'Fecha de entrada',
@@ -2267,10 +2512,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       _prepararControlesTipos();
       _newCategoryController.clear();
       _newTypeController.clear();
-      _newUnitController.clear();
       _typeQuery = '';
       _categoriaAbierta = false;
-      _unidadAbierta = false;
       _sucursalAbierta = false;
       _tiposAbiertos = false;
       _nuevaImagen = null;
@@ -2372,188 +2615,191 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     return result == true;
   }
 
-  Future<void> _guardar() async {
-    if (_guardando || !_editando) return;
-    final name = _capitalizar(_nameController.text);
-    final barcode = _barcodeController.text.trim();
-    final description = _capitalizar(_descriptionController.text);
-    final unidad = _unidadSeleccionada;
-    if (name.isEmpty) {
-      _showError('Ingresa el nombre del producto.');
-      return;
-    }
-    if (barcode.isEmpty) {
-      _showError('Ingresa el código de barras.');
-      return;
-    }
-    if (unidad == null) {
-      _showError('Selecciona una unidad de inventario.');
-      return;
-    }
-    final baseUnit = (unidad['name_unit'] ?? '').toString().trim();
-    final baseUnitSymbol = (unidad['symbol_unit'] ?? '').toString().trim();
-    if (baseUnit.isEmpty) {
-      _showError('La unidad seleccionada no tiene un nombre válido.');
-      return;
-    }
-    if (_selectedCategoryId == null ||
-        !_categories.any((c) => c['id'] == _selectedCategoryId)) {
-      _showError('Selecciona una categoría válida.');
-      return;
-    }
-    if (_saleTypes.isEmpty) {
-      _showError('Selecciona al menos una forma de venta.');
-      return;
-    }
-    for (final item in _saleTypes) {
-      final clave = _claveTipo(item);
-      final price = double.tryParse(
-        (_priceControllers[clave]?.text ?? '').trim().replaceAll(',', '.'),
-      );
-      if (price == null || !price.isFinite || price < 0) {
-        _showError('Ingresa un precio válido para "${item['name_type']}".');
-        return;
-      }
-      final ups = double.tryParse(
-        (_unitsControllers[clave]?.text ?? '').trim().replaceAll(',', '.'),
-      );
-      if (ups == null || !ups.isFinite || ups <= 0) {
-        _showError(
-          'Las unidades por venta de "${item['name_type']}" deben ser mayores a 0.',
-        );
-        return;
-      }
-      item['price'] = price;
-      item['units_per_sale'] = ups;
-    }
-    if (!_saleTypes.any((item) => item['status'] == true)) {
-      _showError('Activa al menos una forma de venta.');
-      return;
-    }
-    if (_selectedBranchIds.isEmpty || _selectedBranchIds.any((id) => !_allBranches.any((b) => b['id'].toString() == id))) {
-      _showError('Selecciona al menos una sucursal válida.');
-      return;
-    }
-    if (_entryDate == null) {
-      _showError('Selecciona la fecha de entrada.');
-      return;
-    }
-    final stocksByBranch = <String, double>{};
-    for (final id in _selectedBranchIds) {
-      final value = double.tryParse((_stockControllersByBranch[id]?.text ?? '0').trim().replaceAll(',', '.'));
-      if (value == null || !value.isFinite || value < 0) {
-        final branchName = (_allBranches.where((b) => b['id'].toString() == id).isEmpty ? 'sucursal' : _allBranches.firstWhere((b) => b['id'].toString() == id)['branch_name'] ?? 'sucursal');
-        _showError('Ingresa un stock válido para $branchName.');
-        return;
-      }
-      stocksByBranch[id] = value;
-    }
-    final entrada = DateTime(
-      _entryDate!.year,
-      _entryDate!.month,
-      _entryDate!.day,
+ Future<void> _guardar() async {
+  if (_guardando || !_editando) return;
+  final name = _capitalizar(_nameController.text);
+  final barcode = _barcodeController.text.trim();
+  final description = _capitalizar(_descriptionController.text);
+  if (name.isEmpty) {
+    _showError('Ingresa el nombre del producto.');
+    return;
+  }
+  if (barcode.isEmpty) {
+    _showError('Ingresa el código de barras.');
+    return;
+  }
+  final baseUnit = _baseUnitStored.isNotEmpty ? _baseUnitStored : 'Pieza';
+  final baseUnitSymbol = _baseUnitSymbolStored.isNotEmpty ? _baseUnitSymbolStored : 'pza';
+  if (_selectedCategoryId == null ||
+      !_categories.any((c) => c['id'] == _selectedCategoryId)) {
+    _showError('Selecciona una categoría válida.');
+    return;
+  }
+  if (_saleTypes.isEmpty) {
+    _showError('Selecciona al menos una forma de venta.');
+    return;
+  }
+  for (final item in _saleTypes) {
+    final clave = _claveTipo(item);
+    final price = double.tryParse(
+      (_priceControllers[clave]?.text ?? '').trim().replaceAll(',', ''),
     );
-    if (_expiryDate != null && _expiryDate!.isBefore(entrada)) {
+    if (price == null || !price.isFinite || price < 0) {
+      _showError('Ingresa un precio válido para "${item['name_type']}".');
+      return;
+    }
+    final ups = double.tryParse(
+      (_unitsControllers[clave]?.text ?? '').trim().replaceAll(',', '.'),
+    );
+    if (ups == null || !ups.isFinite || ups <= 0) {
       _showError(
-        'La fecha de caducidad no puede ser anterior a la fecha de entrada.',
+        'Las unidades por venta de "${item['name_type']}" deben ser mayores a 0.',
       );
       return;
     }
-    final confirmed = await _confirmChanges(name);
-    if (!confirmed || !mounted) return;
-    setState(() {
-      _guardando = true;
-      _errorMessage = null;
-      _successMessage = null;
-    });
-    try {
-      String imagenFinal = _quitarImagen ? '' : _imagenUrl;
-      if (!_quitarImagen &&
-          _nuevaImagen != null &&
-          _nuevaImagenBytes != null) {
-        imagenFinal = await _service.prepareImage(
-          _nuevaImagen!,
-          imageBytes: _nuevaImagenBytes,
-        );
-      }
-      final primeraModalidad = _saleTypes.firstWhere(
-        (item) => item['status'] == true,
+    item['price'] = price;
+    item['units_per_sale'] = ups;
+  }
+  if (!_saleTypes.any((item) => item['status'] == true)) {
+    _showError('Activa al menos una forma de venta.');
+    return;
+  }
+  if (_selectedBranchIds.isEmpty || _selectedBranchIds.any((id) => !_allBranches.any((b) => b['id'].toString() == id))) {
+    _showError('Selecciona al menos una sucursal válida.');
+    return;
+  }
+  if (_entryDate == null) {
+    _showError('Selecciona la fecha de entrada.');
+    return;
+  }
+  final stocksByBranch = <String, double>{};
+  for (final id in _selectedBranchIds) {
+    final value = double.tryParse((_stockControllersByBranch[id]?.text ?? '0').trim().replaceAll(',', '.'));
+    if (value == null || !value.isFinite || value < 0) {
+      final branchName = (_allBranches.where((b) => b['id'].toString() == id).isEmpty ? 'sucursal' : _allBranches.firstWhere((b) => b['id'].toString() == id)['branch_name'] ?? 'sucursal');
+      _showError('Ingresa un stock válido para $branchName.');
+      return;
+    }
+    stocksByBranch[id] = value;
+  }
+  final entrada = DateTime(
+    _entryDate!.year,
+    _entryDate!.month,
+    _entryDate!.day,
+  );
+  if (_expiryDate != null && _expiryDate!.isBefore(entrada)) {
+    _showError(
+      'La fecha de caducidad no puede ser anterior a la fecha de entrada.',
+    );
+    return;
+  }
+  final duplicado = await _buscarDuplicado(
+    name: name,
+    description: description,
+    barcode: barcode,
+    branchIds: _selectedBranchIds,
+    excluirProductId: widget.productId,
+  );
+  if (duplicado != null) {
+    _showError(duplicado);
+    return;
+  }
+  if (!mounted) return;
+  final confirmed = await _confirmChanges(name);
+  if (!confirmed || !mounted) return;
+  setState(() {
+    _guardando = true;
+    _errorMessage = null;
+    _successMessage = null;
+  });
+  try {
+    String imagenFinal = _quitarImagen ? '' : _imagenUrl;
+    if (!_quitarImagen &&
+        _nuevaImagen != null &&
+        _nuevaImagenBytes != null) {
+      imagenFinal = await _service.prepareImage(
+        _nuevaImagen!,
+        imageBytes: _nuevaImagenBytes,
       );
-      final saleTypesGuardar = _saleTypes.map((item) {
-        return <String, dynamic>{
-          'id_type': item['id_type'],
-          'name_type': item['name_type'],
-          'price': item['price'],
-          'allows_decimal': true,
-          'status': item['status'] != false,
-          'units_per_sale': item['units_per_sale'] ?? 1,
-        };
-      }).toList();
-      final productRef = _db.collection('products').doc(widget.productId);
-      final batch = _db.batch();
-      batch.update(productRef, {
-        'name_product': name,
-        'barcode': barcode,
-        'description_product': description,
-        'id_categories': _selectedCategoryId,
+    }
+    final primeraModalidad = _saleTypes.firstWhere(
+      (item) => item['status'] == true,
+    );
+    final saleTypesGuardar = _saleTypes.map((item) {
+      return <String, dynamic>{
+        'id_type': item['id_type'],
+        'name_type': item['name_type'],
+        'price': item['price'],
+        'allows_decimal': true,
+        'status': item['status'] != false,
+        'units_per_sale': item['units_per_sale'] ?? 1,
+        if (item['promotion'] is Map) 'promotion': item['promotion'],
+      };
+    }).toList();
+    final productRef = _db.collection('products').doc(widget.productId);
+    final batch = _db.batch();
+    batch.update(productRef, {
+      'name_product': name,
+      'barcode': barcode,
+      'description_product': description,
+      'id_categories': _selectedCategoryId,
+      'base_unit': baseUnit,
+      'base_unit_symbol': baseUnitSymbol,
+      'prince': primeraModalidad['price'],
+      'typeProduct': primeraModalidad['name_type'],
+      'sale_types': saleTypesGuardar,
+      'image_url': imagenFinal,
+    });
+    for (final entry in stocksByBranch.entries) {
+      final existingId = _inventoryIdsByBranch[entry.key];
+      final inventoryRef = existingId == null
+          ? _db.collection('inventory').doc()
+          : _db.collection('inventory').doc(existingId);
+      final inventoryData = <String, dynamic>{
+        'id_products': widget.productId,
+        'id_branches': entry.key,
         'base_unit': baseUnit,
         'base_unit_symbol': baseUnitSymbol,
-        'prince': primeraModalidad['price'],
-        'typeProduct': primeraModalidad['name_type'],
-        'sale_types': saleTypesGuardar,
-        'image_url': imagenFinal,
-      });
-      for (final entry in stocksByBranch.entries) {
-        final existingId = _inventoryIdsByBranch[entry.key];
-        final inventoryRef = existingId == null
-            ? _db.collection('inventory').doc()
-            : _db.collection('inventory').doc(existingId);
-        final inventoryData = <String, dynamic>{
-          'id_products': widget.productId,
-          'id_branches': entry.key,
-          'base_unit': baseUnit,
-          'base_unit_symbol': baseUnitSymbol,
-          'stock': entry.value,
-          'entry_date': Timestamp.fromDate(entrada),
-          'expiry_date': _expiryDate == null ? null : Timestamp.fromDate(DateTime(_expiryDate!.year, _expiryDate!.month, _expiryDate!.day)),
-          'inventory_status': true,
-        };
-        if (existingId == null) {
-          inventoryData['created_at'] = FieldValue.serverTimestamp();
-          batch.set(inventoryRef, inventoryData);
-        } else {
-          inventoryData['id_inventory_units'] = FieldValue.delete();
-          batch.update(inventoryRef, inventoryData);
-        }
+        'stock': entry.value,
+        'entry_date': Timestamp.fromDate(entrada),
+        'expiry_date': _expiryDate == null ? null : Timestamp.fromDate(DateTime(_expiryDate!.year, _expiryDate!.month, _expiryDate!.day)),
+        'inventory_status': true,
+      };
+      if (existingId == null) {
+        inventoryData['created_at'] = FieldValue.serverTimestamp();
+        batch.set(inventoryRef, inventoryData);
+      } else {
+        inventoryData['id_inventory_units'] = FieldValue.delete();
+        batch.update(inventoryRef, inventoryData);
       }
-      await batch.commit();
-      if (!mounted) return;
-      _imagenUrl = imagenFinal;
-      _baseUnitStored = baseUnit;
-      _baseUnitSymbolStored = baseUnitSymbol;
-      await _cargarInventario();
-      _prepararControlesTipos();
-      _nuevaImagen = null;
-      _nuevaImagenBytes = null;
-      _quitarImagen = false;
-      _guardarOriginales();
-      setState(() {
-        _editando = false;
-        _guardando = false;
-        _categoriaAbierta = false;
-        _unidadAbierta = false;
-        _sucursalAbierta = false;
-        _tiposAbiertos = false;
-      });
-      _showSuccess('Producto actualizado correctamente.');
-    } catch (e, stackTrace) {
-      debugPrint('Error al guardar los cambios: $e');
-      debugPrint('$stackTrace');
-      if (!mounted) return;
-      setState(() => _guardando = false);
-      _showError('No se pudieron guardar los cambios. Verifica Firebase.');
     }
+    await batch.commit();
+    if (!mounted) return;
+    _imagenUrl = imagenFinal;
+    _baseUnitStored = baseUnit;
+    _baseUnitSymbolStored = baseUnitSymbol;
+    await _cargarInventario();
+    _prepararControlesTipos();
+    _nuevaImagen = null;
+    _nuevaImagenBytes = null;
+    _quitarImagen = false;
+    _guardarOriginales();
+    setState(() {
+      _editando = false;
+      _guardando = false;
+      _categoriaAbierta = false;
+      _sucursalAbierta = false;
+      _tiposAbiertos = false;
+    });
+    _showSuccess('Producto actualizado correctamente.');
+  } catch (e, stackTrace) {
+    debugPrint('Error al guardar los cambios: $e');
+    debugPrint('$stackTrace');
+    if (!mounted) return;
+    setState(() => _guardando = false);
+    _showError('No se pudieron guardar los cambios. Verifica Firebase.');
   }
+}
 
   void _showError(String message) {
     if (!mounted) return;
@@ -2653,10 +2899,13 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             border: Border.all(color: _borderGrey),
           ),
           clipBehavior: Clip.antiAlias,
-          child: _imagenGuardada(
-            _imagenOriginal,
-            BoxFit.contain,
-            _iconoSinImagen(),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: _imagenGuardada(
+              _imagenOriginal,
+              BoxFit.contain,
+              _iconoSinImagen(),
+            ),
           ),
         ),
         const SizedBox(height: 8),
@@ -2939,7 +3188,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     );
   }
 }
-
 class _DashedBorderPainter extends CustomPainter {
   final Color color;
   const _DashedBorderPainter({

@@ -14,6 +14,7 @@ import 'screens/products/product_screen.dart';
 import 'screens/orders/orders_screen.dart';
 import 'screens/auth/forced_password_change_screen.dart';
 import 'screens/sales/sale_screen.dart';
+import 'screens/sales/sale_history_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -136,6 +137,9 @@ class MyApp extends StatelessWidget {
       '/start-cash-register':(_)=>protegerRuta(const StartCashRegisterScreen()),
       '/pedidos':(_)=>protegerRuta(const OrdersScreen()),
       '/ventas': (_) => protegerRuta(const SaveScreen(),),
+      '/historial-ventas': (_) => protegerRuta(
+        const SaleHistoryScreen(),
+        roles: ['Administrador', 'Supervisor', 'Empleado'], ),
       '/cambio-password-obligatorio':(_)=>Session.user?.mustChangePassword==true
         ?const ForcedPasswordChangeScreen():const LoginScreen(),
     },

@@ -16,7 +16,36 @@ const String _storeSvg =
     '<path fill="#2B2F33" d="M20 4H4v2h16V4zm1 10v-2l-1-5H4l-1 5v2h1v6h10v-6h4v6h2v-6h1zm-9 4H6v-4h6v4z"/>'
     '</svg>';
 
+final PdfPageFormat _ticketFormat = PdfPageFormat.roll80.copyWith(
+  marginTop: 0,
+  marginBottom: 0,
+  marginLeft: 0,
+  marginRight: 0,
+);
+
 class OrderTicket {
+  static Future<_TicketData> _load(
+    String orderId,
+    Map<String, dynamic>? order,
+  ) async {
+    final db = FirebaseFirestore.instance;
+    var orderData = order ?? <String, dynamic>{};
+    if (orderData.isEmpty) {
+      final doc = await db.collection('orders').doc(orderId).get();
+      orderData = doc.data() ?? <String, dynamic>{};
+    }
+    if (orderData.isEmpty) {
+      throw Exception('Pedido no encontrado');
+    }
+    final branchId = _refId(orderData['id_branches']);
+    var branch = <String, dynamic>{};
+    if (branchId.isNotEmpty) {
+      final doc = await db.collection('branches').doc(branchId).get();
+      branch = doc.data() ?? <String, dynamic>{};
+    }
+    return _TicketData.from(orderData, branch);
+  }
+
   static Future<void> show(
     BuildContext context, {
     required String orderId,
@@ -24,22 +53,7 @@ class OrderTicket {
   }) async {
     _TicketData? data;
     try {
-      final db = FirebaseFirestore.instance;
-      var orderData = order ?? <String, dynamic>{};
-      if (orderData.isEmpty) {
-        final doc = await db.collection('orders').doc(orderId).get();
-        orderData = doc.data() ?? <String, dynamic>{};
-      }
-      if (orderData.isEmpty) {
-        throw Exception('Pedido no encontrado');
-      }
-      final branchId = _refId(orderData['id_branches']);
-      var branch = <String, dynamic>{};
-      if (branchId.isNotEmpty) {
-        final doc = await db.collection('branches').doc(branchId).get();
-        branch = doc.data() ?? <String, dynamic>{};
-      }
-      data = _TicketData.from(orderData, branch);
+      data = await _load(orderId, order);
     } catch (error) {
       debugPrint('Error consultando datos del ticket de pedido: $error');
     }
@@ -56,6 +70,32 @@ class OrderTicket {
       context: context,
       builder: (_) => _TicketDialog(data: data!),
     );
+  }
+
+  // Imprime directo, sin mostrar el diálogo
+  static Future<void> printNow(
+    BuildContext context, {
+    required String orderId,
+    Map<String, dynamic>? order,
+  }) async {
+    try {
+      final data = await _load(orderId, order);
+      final bytes = await _buildPdf(data);
+      await Printing.layoutPdf(
+        name: data.fileName,
+        format: _ticketFormat,
+        onLayout: (_) async => bytes,
+      );
+    } catch (error) {
+      debugPrint('Error al imprimir ticket de pedido: $error');
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudo imprimir el ticket.'),
+          ),
+        );
+      }
+    }
   }
 }
 
@@ -79,6 +119,7 @@ String _refId(dynamic value) {
   }
   return text;
 }
+
 double _num(dynamic value) {
   if (value is num) return value.toDouble();
   final parsed = double.tryParse(
@@ -86,6 +127,7 @@ double _num(dynamic value) {
   );
   return parsed ?? 0;
 }
+
 String _money(num value) {
   final fixed = value.abs().toStringAsFixed(2);
   final parts = fixed.split('.');
@@ -97,6 +139,7 @@ String _money(num value) {
   final sign = value < 0 ? '-' : '';
   return '$sign\$$formattedInteger.${parts[1]}';
 }
+
 String _qty(dynamic value) {
   final d = _num(value);
   return d == d.roundToDouble() ? d.toInt().toString() : d.toString();
@@ -119,17 +162,20 @@ String _two(int n) => n.toString().padLeft(2, '0');
 String _fmtDate(DateTime? d) {
   return d == null ? '—' : '${_two(d.day)}/${_two(d.month)}/${d.year}';
 }
+
 String _fmtTime(DateTime d) {
   final hour = d.hour % 12 == 0 ? 12 : d.hour % 12;
   final suffix = d.hour < 12 ? 'a.m.' : 'p.m.';
   return '$hour:${_two(d.minute)} $suffix';
 }
+
 String _normalizeStatus(String raw) {
   final status = raw.trim().toLowerCase();
   if (status.contains('entregado')) return 'entregado';
   if (status.contains('cancelado')) return 'cancelado';
   return 'pendiente';
 }
+
 String _statusLabel(String raw) {
   switch (_normalizeStatus(raw)) {
     case 'entregado':
@@ -140,6 +186,7 @@ String _statusLabel(String raw) {
       return 'PENDIENTE';
   }
 }
+
 String _paymentName(dynamic value) {
   if (value == null) return '';
   if (value is Map) {
@@ -154,6 +201,7 @@ String _paymentName(dynamic value) {
   }
   return _text(value);
 }
+
 String _paymentMethodsLabel(
   dynamic methods, {
   dynamic fallback,
@@ -205,7 +253,6 @@ String _paymentMethodsLabel(
   }
   return result.join('\n');
 }
-
 class _TicketLine {
   final String name;
   final String detail;
@@ -216,7 +263,6 @@ class _TicketLine {
     required this.total,
   });
 }
-
 class _TicketAmount {
   final String label;
   final String value;
@@ -229,7 +275,6 @@ class _TicketAmount {
     this.tone = 'normal',
   });
 }
-
 class _TicketData {
   final String branchName;
   final String branchLogo;
@@ -262,7 +307,7 @@ class _TicketData {
         : _text(branch['branch_name']);
     final branchLogo = _text(branch['branch_logo']);
     final branchPhone = _text(branch['phone_number']);
-       final clientRaw = _text(order['client_name']);
+    final clientRaw = _text(order['client_name']);
     final client = clientRaw.isEmpty
         ? '—'
         : clientRaw
@@ -298,7 +343,7 @@ class _TicketData {
         if (methods is List && methods.isNotEmpty) {
           final methodTotal = methods.whereType<Map>().fold<double>(
                 0.0,
-                (acumulado, method) =>acumulado + _num(method['amount']),
+                (acumulado, method) => acumulado + _num(method['amount']),
               );
           deliveryPayment +=
               methodTotal > 0 ? methodTotal : _num(entry['amount']);
@@ -426,7 +471,7 @@ class _TicketData {
       branchLogo: branchLogo,
       branchPhone: branchPhone,
       fileName: 'ticket_pedido.pdf',
-           rows: [
+      rows: [
         MapEntry('Fecha del pedido:', _fmtDate(orderDate)),
         if (orderDate != null)
           MapEntry('Hora del pedido:', _fmtTime(orderDate)),
@@ -589,9 +634,10 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
       ),
     );
   }
+
   doc.addPage(
     pw.Page(
-      pageFormat: PdfPageFormat.roll80,
+      pageFormat: _ticketFormat,
       margin: const pw.EdgeInsets.symmetric(
         horizontal: 12,
         vertical: 14,
@@ -773,7 +819,7 @@ class _TicketDialogState extends State<_TicketDialog> {
       final bytes = await _buildPdf(widget.data);
       await Printing.layoutPdf(
         name: widget.data.fileName,
-        format: PdfPageFormat.roll80,
+        format: _ticketFormat,
         onLayout: (_) async => bytes,
       );
     } catch (error) {

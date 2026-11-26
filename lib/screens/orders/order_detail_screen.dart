@@ -61,7 +61,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   final ScrollController _scrollController = ScrollController();
   final List<Map<String, dynamic>> _selectedPayments = [];
   final List<Map<String, dynamic>> _availablePaymentMethods = [];
-  final TextEditingController _paymentMethodSearchController =  TextEditingController();
+  final TextEditingController _paymentMethodSearchController =
+      TextEditingController();
   bool _loading = true;
   bool _saving = false;
   bool _registeringPayment = false;
@@ -79,15 +80,17 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     final id = (Session.user?.idUser ?? '').toString().trim();
     return id.isNotEmpty ? id : widget.currentUserId.trim();
   }
+
   bool get _esEmpleado =>
       (Session.user?.roleUser ?? '').trim().toLowerCase() == 'empleado';
-  bool get _isClosed =>  _status == 'cancelado' || _status == 'entregado';
+  bool get _isClosed => _status == 'cancelado' || _status == 'entregado';
   String _text(dynamic value) => value?.toString().trim() ?? '';
   String _cap(String value) {
     final t = value.trim();
     if (t.isEmpty) return t;
     return t[0].toUpperCase() + t.substring(1);
   }
+
   String _capWords(String value) {
     return value
         .trim()
@@ -95,6 +98,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1))
         .join(' ');
   }
+
   double _number(dynamic value) {
     if (value is num) return value.toDouble();
     return double.tryParse(
@@ -102,6 +106,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         ) ??
         0;
   }
+
   String _formatThousands(String value) {
     final parts = value.split('.');
     final integerPart = parts.first;
@@ -114,11 +119,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
     return formattedInteger;
   }
+
   String _money(dynamic value) {
     final d = _number(value);
     if (!d.isFinite) return '\$0.00';
     return '\$${_formatThousands(d.toStringAsFixed(2))}';
   }
+
   String _qty(double value) {
     if (!value.isFinite) return '0';
     final text = value == value.roundToDouble()
@@ -126,15 +133,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         : value.toString();
     return _formatThousands(text);
   }
+
   double _parseAmount(String? value) {
     return double.tryParse(
-          (value ?? '')
-              .trim()
-              .replaceAll(',', '')
-              .replaceAll(' ', ''),
+          (value ?? '').trim().replaceAll(',', '').replaceAll(' ', ''),
         ) ??
         0;
   }
+
   String _paymentAmountText(double amount) =>
       _formatThousands(amount.clamp(0.0, double.infinity).toStringAsFixed(2));
   TextInputFormatter get _paymentAmountFormatter =>
@@ -144,15 +150,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         if (!RegExp(r'^\d*(\.\d{0,2})?$').hasMatch(raw)) {
           return oldValue;
         }
-        final beforeCursor = newValue.text.substring(
-          0,
-          newValue.selection.baseOffset.clamp(0, newValue.text.length),
-        ).replaceAll(',', '');
+        final beforeCursor = newValue.text
+            .substring(
+              0,
+              newValue.selection.baseOffset.clamp(0, newValue.text.length),
+            )
+            .replaceAll(',', '');
         final formatted = _formatThousands(raw);
         var cursor = 0;
         var digitsSeen = 0;
-        while (cursor < formatted.length &&
-            digitsSeen < beforeCursor.length) {
+        while (cursor < formatted.length && digitsSeen < beforeCursor.length) {
           if (formatted[cursor] != ',') digitsSeen++;
           cursor++;
         }
@@ -166,29 +173,73 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     if (value is DateTime) return value;
     return null;
   }
+
   DateTime _dayOnly(DateTime date) {
     return DateTime(date.year, date.month, date.day);
   }
+
   String _formatDate(DateTime? date) {
     if (date == null) return 'Sin fecha';
     final day = date.day.toString().padLeft(2, '0');
     final month = date.month.toString().padLeft(2, '0');
     return '$day/$month/${date.year}';
   }
+
+  String _formatDateTime(DateTime d) {
+    final hour12 = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    final m = d.minute.toString().padLeft(2, '0');
+    final suffix = d.hour < 12 ? 'a.m.' : 'p.m.';
+    return '${_formatDate(d)} $hour12:$m $suffix';
+  }
+
+  TimeOfDay? _parseTime(String value) {
+    final m = RegExp(
+      r'^(\d{1,2}):(\d{2})\s*([ap])\.?\s*m\.?$',
+      caseSensitive: false,
+    ).firstMatch(value.trim());
+    if (m == null) return null;
+    var hour = int.parse(m.group(1)!) % 12;
+    if (m.group(3)!.toLowerCase() == 'p') hour += 12;
+    return TimeOfDay(hour: hour, minute: int.parse(m.group(2)!));
+  }
+
+  String _formatTimeOfDay(TimeOfDay t) {
+    final hour12 = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
+    final m = t.minute.toString().padLeft(2, '0');
+    final suffix = t.period == DayPeriod.am ? 'a.m.' : 'p.m.';
+    return '$hour12:$m $suffix';
+  }
+
+  DateTime? get _deliveredAt => _date(_order['delivered_at']);
+  bool get _dateLocked => _status == 'entregado' || _isFullyPaid;
   String get _status {
     final value = _text(_order['order_status']).toLowerCase();
     return value.isEmpty ? 'pendiente' : value;
   }
+
   double get _total => _number(_order['total_order']);
+  double get _totalDiscount {
+    final products = _order['products'];
+    if (products is List) {
+      return double.parse(products
+          .whereType<Map>()
+          .fold<double>(
+            0,
+         (total, item) => total + _number(item['discount_amount']),
+          )
+          .toStringAsFixed(2));
+    }
+    return _number(_order['total_discount']);
+  }
+
   double get _paid => _number(_order['paid_amount']);
   double get _balance {
     if (_status == 'entregado') return 0;
     final stored = _number(_order['balance_due']);
     if (stored > 0) return stored;
-    return (_total - _paid)
-        .clamp(0.0, double.infinity)
-        .toDouble();
+    return (_total - _paid).clamp(0.0, double.infinity).toDouble();
   }
+
   bool get _isFullyPaid =>
       _text(_order['payment_status']).toLowerCase() == 'pagado' ||
       (_total > 0 && _balance <= 0.009);
@@ -196,6 +247,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     final name = _text(_order['client_name']);
     return name.isEmpty ? 'Cliente sin nombre' : _capWords(name);
   }
+
   String get _branchName {
     if (_resolvedBranchName.isNotEmpty) {
       return _resolvedBranchName;
@@ -213,6 +265,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     if (branch is DocumentReference) return branch.id;
     return _text(branch).isEmpty ? '—' : _text(branch);
   }
+
   double get _enteredPayment {
     return _selectedPayments.fold<double>(
       0,
@@ -329,7 +382,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
     super.dispose();
   }
-    void _message(String message, {bool isError = false}) {
+
+  void _message(String message, {bool isError = false}) {
     if (!mounted) return;
     _alertTimer?.cancel();
     setState(() {
@@ -348,6 +402,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       setState(() => _alertMessage = null);
     });
   }
+
   Widget _messageBanner() {
     final message = _alertMessage;
     if (message == null) return const SizedBox.shrink();
@@ -440,8 +495,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
     if (branchId.isEmpty) return;
     try {
-      final snapshot =
-          await _db.collection('branches').doc(branchId).get();
+      final snapshot = await _db.collection('branches').doc(branchId).get();
       if (!snapshot.exists) return;
       final data = snapshot.data() ?? <String, dynamic>{};
       final name = _text(
@@ -462,8 +516,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   Future<void> _loadPaymentMethods() async {
     try {
-      final snapshot =
-          await _db.collection('payment_methods').get();
+      final snapshot = await _db.collection('payment_methods').get();
       final methods = snapshot.docs.map((doc) {
         final data = Map<String, dynamic>.from(doc.data());
         return <String, dynamic>{
@@ -472,9 +525,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               (data['id_payment_methods'] ?? doc.id).toString(),
           '_doc_id': doc.id,
           'payment_methods_name':
-              (data['payment_methods_name'] ?? '')
-                  .toString()
-                  .trim(),
+              (data['payment_methods_name'] ?? '').toString().trim(),
         };
       }).where((method) {
         return (method['payment_methods_name'] as String).isNotEmpty;
@@ -483,8 +534,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           return (a['payment_methods_name'] as String)
               .toLowerCase()
               .compareTo(
-                (b['payment_methods_name'] as String)
-                    .toLowerCase(),
+                (b['payment_methods_name'] as String).toLowerCase(),
               );
         });
       if (!mounted) return;
@@ -507,8 +557,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   Future<void> _loadOrder() async {
     try {
-      final doc =
-          await _db.collection('orders').doc(widget.orderId).get();
+      final doc = await _db.collection('orders').doc(widget.orderId).get();
       if (!doc.exists) {
         if (!mounted) return;
         setState(() => _loading = false);
@@ -545,6 +594,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
     return null;
   }
+
   void _togglePaymentMethod(String id) {
     if (_registeringPayment) return;
     final index = _selectedPayments.indexWhere(
@@ -573,8 +623,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       return;
     }
     final payment = _selectedPayments.removeAt(index);
-    (payment['controller'] as TextEditingController).dispose();
+    final ctrl = payment['controller'] as TextEditingController;
     setState(() {});
+    // Se libera después de que el TextField salga del árbol.
+    WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.dispose());
   }
 
   List<Map<String, dynamic>> _paymentPayload() {
@@ -585,8 +637,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       );
       return <String, dynamic>{
         'id_payment_methods': id,
-        'payment_methods_name':
-            _paymentMethodName(id) ?? 'Forma de pago',
+        'payment_methods_name': _paymentMethodName(id) ?? 'Forma de pago',
         'amount': double.parse(amount.toStringAsFixed(2)),
       };
     }).where((payment) {
@@ -706,26 +757,26 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                     vertical: 4,
                   ),
                   leading: Container(
-                  width: 27,
-                  height: 27,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: selected ? _teal : Colors.white,
-                    border: selected
-                        ? null
-                        : Border.all(
-                            color:_border,
-                            width: 2.7,
-                          ),
+                    width: 27,
+                    height: 27,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: selected ? _teal : Colors.white,
+                      border: selected
+                          ? null
+                          : Border.all(
+                              color: _border,
+                              width: 2.7,
+                            ),
+                    ),
+                    child: selected
+                        ? const Icon(
+                            Icons.check_rounded,
+                            size: 20,
+                            color: Colors.white,
+                          )
+                        : null,
                   ),
-                  child: selected
-                      ? const Icon(
-                          Icons.check_rounded,
-                          size: 20,
-                          color: Colors.white,
-                        )
-                      : null,
-                ),
                   title: Text(
                     name,
                     style: const TextStyle(
@@ -744,7 +795,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       ),
     );
   }
- 
+
   Future<void> _registerPayment() async {
     if (_registeringPayment || !_esEmpleado) return;
     if (_isClosed) {
@@ -790,8 +841,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       (total, payment) => total + _number(payment['amount']),
     );
     final roundedAmount = double.parse(amount.toStringAsFixed(2));
-    if (roundedAmount <= 0 ||
-        roundedAmount > _balance + 0.009) {
+    if (roundedAmount <= 0 || roundedAmount > _balance + 0.009) {
       _message(
         'La suma de los pagos debe ser mayor a cero y no superar el saldo pendiente.',
         isError: true,
@@ -812,13 +862,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         final storedBalance = _number(data['balance_due']);
         final currentBalance = storedBalance > 0
             ? storedBalance
-            : (total - paid)
-                .clamp(0.0, double.infinity)
-                .toDouble();
-        final currentStatus =
-            _text(data['order_status']).toLowerCase();
-        if (currentStatus == 'cancelado' ||
-            currentStatus == 'entregado') {
+            : (total - paid).clamp(0.0, double.infinity).toDouble();
+        final currentStatus = _text(data['order_status']).toLowerCase();
+        if (currentStatus == 'cancelado' || currentStatus == 'entregado') {
           throw Exception(
             'No se pueden registrar pagos en este pedido.',
           );
@@ -837,8 +883,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               .toStringAsFixed(2),
         );
         final paymentNames = paymentDetails
-            .map((payment) =>
-                payment['payment_methods_name'].toString())
+            .map((payment) => payment['payment_methods_name'].toString())
             .toSet()
             .join(' + ');
         final oldHistory = data['delivery_payment_history'];
@@ -862,21 +907,26 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           'delivery_payment_method': paymentNames,
           'delivery_payment_methods': paymentDetails,
           'delivery_payment_history': history,
-          'payment_status':
-              newBalance <= 0.009 ? 'pagado' : 'pendiente',
+          'payment_status': newBalance <= 0.009 ? 'pagado' : 'pendiente',
           'last_payment_at': FieldValue.serverTimestamp(),
           'updated_at': FieldValue.serverTimestamp(),
         });
       });
-      for (final payment in _selectedPayments) {
-        (payment['controller'] as TextEditingController).dispose();
-      }
       if (!mounted) return;
+      final oldControllers = _selectedPayments
+          .map((payment) => payment['controller'] as TextEditingController)
+          .toList();
       setState(() {
         _selectedPayments.clear();
         _showPaymentMethods = false;
         _paymentMethodQuery = '';
         _paymentMethodSearchController.clear();
+      });
+      // Se liberan después de que los TextField salgan del árbol.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final c in oldControllers) {
+          c.dispose();
+        }
       });
       await _loadOrder();
       if (!mounted) return;
@@ -906,6 +956,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     DateTime normalize(DateTime date) {
       return DateTime(date.year, date.month, date.day);
     }
+
     final first = normalize(min);
     final last = normalize(max);
     var start = normalize(initial);
@@ -933,13 +984,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 height: 350,
                 child: Theme(
                   data: Theme.of(dialogContext).copyWith(
-                    colorScheme:
-                        Theme.of(dialogContext).colorScheme.copyWith(
-                              primary: _teal,
-                              onPrimary: _textDark,
-                              surface: Colors.white,
-                              onSurface: _textDark,
-                            ),
+                    colorScheme: Theme.of(dialogContext).colorScheme.copyWith(
+                          primary: _teal,
+                          onPrimary: _textDark,
+                          surface: Colors.white,
+                          onSurface: _textDark,
+                        ),
                   ),
                   child: CalendarDatePicker(
                     initialDate: start,
@@ -985,7 +1035,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 
   Future<void> _editDeliveryDate() async {
-    if (_saving || !_esEmpleado) return;
+    if (_saving || !_esEmpleado || _dateLocked) return;
     final today = _dayOnly(DateTime.now());
     final selected = await _showOrderCalendar(
       initial: _deliveryDate ?? today,
@@ -994,8 +1044,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     );
     if (selected == null || !mounted) return;
     final newDate = _dayOnly(selected);
-    if (_deliveryDate != null &&
-        _dayOnly(_deliveryDate!) == newDate) {
+    if (_deliveryDate != null && _dayOnly(_deliveryDate!) == newDate) {
       return;
     }
     final previousDate = _deliveryDate;
@@ -1024,6 +1073,40 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       });
       _message(
         'No se pudo actualizar la fecha de entrega.',
+        isError: true,
+      );
+    }
+  }
+
+  Future<void> _editDeliveryTime() async {
+    if (_saving || !_esEmpleado || _dateLocked) return;
+    final previous = _text(_order['delivery_time']);
+    final picked = await showDialog<TimeOfDay>(
+      context: context,
+      builder: (_) => _TimeWheelDialog(
+        initial: _parseTime(previous) ?? TimeOfDay.now(),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final newText = _formatTimeOfDay(picked);
+    if (newText == previous) return;
+    setState(() => _saving = true);
+    try {
+      await _db.collection('orders').doc(widget.orderId).update({
+        'delivery_time': newText,
+        'updated_at': FieldValue.serverTimestamp(),
+      });
+      if (!mounted) return;
+      await _loadOrder();
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _message('Hora de entrega actualizada correctamente.');
+    } catch (e) {
+      debugPrint('Error al actualizar la hora de entrega: $e');
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _message(
+        'No se pudo actualizar la hora de entrega.',
         isError: true,
       );
     }
@@ -1099,9 +1182,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               style: TextStyle(
                 color: valueColor ?? _textDark,
                 fontSize: 14,
-                fontWeight: emphasize
-                    ? FontWeight.w800
-                    : FontWeight.w600,
+                fontWeight: emphasize ? FontWeight.w800 : FontWeight.w600,
               ),
             ),
           ),
@@ -1111,12 +1192,18 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 
   Widget _deliveryDateField() {
+    final deliveredAt = _deliveredAt;
+    final showDelivered = _status == 'entregado' && deliveredAt != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Fecha de entrega',
-          style: TextStyle(
+        Text(
+          showDelivered
+              ? (_order['delivered_early'] == true
+                  ? 'Entregado antes'
+                  : 'Entregado')
+              : 'Fecha de entrega',
+          style: const TextStyle(
             color: _muted,
             fontSize: 13,
             fontWeight: FontWeight.w600,
@@ -1124,7 +1211,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         ),
         const SizedBox(height: 7),
         InkWell(
-          onTap: (_saving || !_esEmpleado) ? null : _editDeliveryDate,
+          onTap: (_saving || !_esEmpleado || _dateLocked)
+              ? null
+              : _editDeliveryDate,
           borderRadius: BorderRadius.circular(12),
           child: Container(
             height: 48,
@@ -1146,7 +1235,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    _formatDate(_deliveryDate),
+                    showDelivered
+                        ? _formatDateTime(deliveredAt)
+                        : _formatDate(_deliveryDate),
                     style: const TextStyle(
                       color: _textDark,
                       fontSize: 14,
@@ -1163,12 +1254,83 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       color: _teal,
                     ),
                   )
-                else if (_esEmpleado)
+                else if (_esEmpleado && !_dateLocked)
                   const Icon(
                     Icons.edit_outlined,
                     color: _muted,
                     size: 18,
+                  )
+                else if (_dateLocked)
+                  const Icon(
+                    Icons.lock_outline,
+                    color: _muted,
+                    size: 18,
                   ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _deliveryTimeField() {
+    final time = _text(_order['delivery_time']);
+    final editable = !_saving && _esEmpleado && !_dateLocked;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Hora de entrega',
+          style: TextStyle(
+            color: _muted,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 7),
+        InkWell(
+          onTap: editable ? _editDeliveryTime : null,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 13),
+            decoration: BoxDecoration(
+              color: _fieldBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE0E0E0)),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.access_time_rounded,
+                  color: _teal,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    time.isEmpty ? 'Sin hora' : time,
+                    style: TextStyle(
+                      color: time.isEmpty ? _muted : _textDark,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (_saving)
+                  const SizedBox(
+                    width: 17,
+                    height: 17,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: _teal,
+                    ),
+                  )
+                else if (_esEmpleado && !_dateLocked)
+                  const Icon(Icons.edit_outlined, color: _muted, size: 18)
+                else if (_dateLocked)
+                  const Icon(Icons.lock_outline, color: _muted, size: 18),
               ],
             ),
           ),
@@ -1196,10 +1358,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             _formatDate(_date(_order['order_date'])),
           ),
           _deliveryDateField(),
+          const SizedBox(height: 12),
+          _deliveryTimeField(),
           const SizedBox(height: 8),
           _detailRow(
             'Observaciones',
-           _cap(_text(_order['observations_order'])),
+            _cap(_text(_order['observations_order'])),
           ),
         ],
       ),
@@ -1226,9 +1390,18 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             final quantity = _number(item['quantity_product']);
             final unitPrice = _number(item['unitPrice_product']);
             final subtotal = _number(item['total_detailSale']);
+            final discount = _number(item['discount_amount']);
+            final gross = _number(item['subtotal_before_discount']) > 0
+                ? _number(item['subtotal_before_discount'])
+                : quantity * unitPrice;
+            final promotion = item['promotion'];
+            final promoType =
+                promotion is Map ? _text(promotion['discount_type']) : '';
+            final promoValue =
+                promotion is Map ? _number(promotion['discount_value']) : 0.0;
             final saleType = _text(item['sale_type_name']);
             final description = _cap(_text(item['description_product']));
-            final isCustom =item['is_custom_order_product'] == true;
+            final isCustom = item['is_custom_order_product'] == true;
             return Container(
               margin: const EdgeInsets.only(bottom: 9),
               padding: const EdgeInsets.all(12),
@@ -1246,9 +1419,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          name.isEmpty
-                              ? 'Producto sin nombre'
-                              : name,
+                          name.isEmpty ? 'Producto sin nombre' : name,
                           style: const TextStyle(
                             color: _textDark,
                             fontSize: 14,
@@ -1258,13 +1429,33 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                         const SizedBox(height: 4),
                         Text(
                           '${_qty(quantity)} '
-                          '${saleType.isEmpty ? '' : '$saleType '}'
-                          'x ${_money(unitPrice)}',
+                          '${saleType.isEmpty ? 'Unidad' : _cap(saleType)} '
+                          'x ${_money(unitPrice)} c/u = ${_money(gross)}',
                           style: const TextStyle(
                             color: _muted,
                             fontSize: 12,
                           ),
                         ),
+                        if (discount > 0) ...[
+                          const SizedBox(height: 5),
+                          Text(
+                            'Promoción${promoType == 'percent' && promoValue > 0 ? ' (${_qty(promoValue)}%)' : ''}: -${_money(discount)}',
+                            style: const TextStyle(
+                              color: _green,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Total con descuento: ${_money(subtotal)}',
+                            style: const TextStyle(
+                              color: _textDark,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                         if (isCustom)
                           const Padding(
                             padding: EdgeInsets.only(top: 3),
@@ -1289,15 +1480,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                             ),
                           ),
                       ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    _money(subtotal),
-                    style: const TextStyle(
-                      color: _textDark,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ],
@@ -1340,6 +1522,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             setState(() {});
           }
           return Container(
+            key: ValueKey('payment_$id'),
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(15),
             decoration: BoxDecoration(
@@ -1389,61 +1572,62 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                     }
                   },
                   child: TextField(
-                  controller: controller,
-                  enabled: !_registeringPayment,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: [
-                    _paymentAmountFormatter,
-                  ],
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    prefixText: r'$ ',
-                    filled: true,
-                    fillColor: const Color(0xFFF5F5F5),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 17,
+                    controller: controller,
+                    enabled: !_registeringPayment,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
                     ),
-                    suffixIcon: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        InkWell(
-                          onTap: _registeringPayment
-                              ? null
-                              : () => changeAmount(1),
-                          child: const Icon(
-                            Icons.keyboard_arrow_up_rounded,
-                            color: _teal,
-                            size: 20,
+                    inputFormatters: [
+                      _paymentAmountFormatter,
+                    ],
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      prefixText: r'$ ',
+                      filled: true,
+                      fillColor: const Color(0xFFF5F5F5),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 17,
+                      ),
+                      suffixIcon: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          InkWell(
+                            onTap: _registeringPayment
+                                ? null
+                                : () => changeAmount(1),
+                            child: const Icon(
+                              Icons.keyboard_arrow_up_rounded,
+                              color: _teal,
+                              size: 20,
+                            ),
                           ),
-                        ),
-                        InkWell(
-                          onTap: _registeringPayment
-                              ? null
-                              : () => changeAmount(-1),
-                          child: const Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            color: _teal,
-                            size: 20,
+                          InkWell(
+                            onTap: _registeringPayment
+                                ? null
+                                : () => changeAmount(-1),
+                            child: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: _teal,
+                              size: 20,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(11),
+                        borderSide: const BorderSide(color: _border),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(11),
+                        borderSide:
+                            const BorderSide(color: _teal, width: 1.5),
+                      ),
                     ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(11),
-                      borderSide: const BorderSide(color: _border),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(11),
-                      borderSide: const BorderSide(color: _teal, width: 1.5),
-                    ),
-                  ),
                   ),
                 ),
               ],
@@ -1459,9 +1643,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     double amount,
     List<Map<String, dynamic>> methods,
   ) {
-    final visibleMethods = methods.where(
-      (method) => _number(method['amount']) > 0,
-    ).toList();
+    final visibleMethods = methods
+        .where(
+          (method) => _number(method['amount']) > 0,
+        )
+        .toList();
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
@@ -1473,18 +1659,25 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(
-            color: _textDark, fontSize: 14, fontWeight: FontWeight.w700,
-          )),
+          Text(title,
+              style: const TextStyle(
+                color: _textDark,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+              )),
           const SizedBox(height: 8),
-          Text('Importe: ${_money(amount)}', style: const TextStyle(
-            color: _textDark, fontSize: 14,
-          )),
+          Text('Importe: ${_money(amount)}',
+              style: const TextStyle(
+                color: _textDark,
+                fontSize: 14,
+              )),
           if (visibleMethods.isNotEmpty) ...[
             const SizedBox(height: 4),
-            const Text('Forma de pago:', style: TextStyle(
-              color: _textDark, fontSize: 14,
-            )),
+            const Text('Forma de pago:',
+                style: TextStyle(
+                  color: _textDark,
+                  fontSize: 14,
+                )),
             ...visibleMethods.map((method) {
               final name = _text(method['name']);
               return Padding(
@@ -1515,7 +1708,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       0.0,
       (acumulado, item) => acumulado + _number(item['amount']),
     );
-    final advanceAmount = initialAmount > 0 ? initialAmount : initialMethodsTotal;
+    final advanceAmount =
+        initialAmount > 0 ? initialAmount : initialMethodsTotal;
     final laterPayments = <Map<String, dynamic>>[];
     final history = _order['delivery_payment_history'];
     if (history is List && history.isNotEmpty) {
@@ -1534,7 +1728,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         } else {
           final amount = _number(entry['amount']);
           if (amount > 0) {
-            laterPayments.add({'name': 'Forma de pago no especificada', 'amount': amount});
+            laterPayments.add({
+              'name': 'Forma de pago no especificada',
+              'amount': amount,
+            });
           }
         }
       }
@@ -1565,7 +1762,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
     final laterAmount = laterPayments.fold<double>(
       0.0,
-    (acumulado, item) => acumulado + _number(item['amount']),
+      (acumulado, item) => acumulado + _number(item['amount']),
     );
     final hasLaterPayments = laterAmount > 0.009;
     return _infoCard(
@@ -1575,7 +1772,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           _sectionTitle(
             'Resumen de pago',
           ),
-          _detailRow('Total del pedido', _money(_total)),
+          if (_totalDiscount > 0) ...[
+            _detailRow('Subtotal', _money(_total + _totalDiscount)),
+            _detailRow(
+              'Descuento / promoción',
+              '-${_money(_totalDiscount)}',
+              valueColor: _green,
+            ),
+            const Divider(color: Color(0xFFEEEEEE)),
+          ],
+          _detailRow('Total del pedido', _money(_total), emphasize: true),
           const SizedBox(height: 12),
           if (advanceAmount > 0 || initialPayments.isNotEmpty) ...[
             _paymentBreakdown('ANTICIPO', advanceAmount, initialPayments),
@@ -1625,13 +1831,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   _detailRow(
                     'Faltante por entregar',
                     _money(
-                      (balance - _enteredPayment)
-                          .clamp(0.0, double.infinity),
+                      (balance - _enteredPayment).clamp(0.0, double.infinity),
                     ),
                     valueColor:
-                        (balance - _enteredPayment) > 0.009
-                            ? _red
-                            : _green,
+                        (balance - _enteredPayment) > 0.009 ? _red : _green,
                     emphasize: true,
                   ),
                 ],
@@ -1642,9 +1845,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               width: double.infinity,
               height: 58,
               child: OutlinedButton.icon(
-                onPressed: _registeringPayment
-                    ? null
-                    : _registerPayment,
+                onPressed: _registeringPayment ? null : _registerPayment,
                 icon: _registeringPayment
                     ? const SizedBox(
                         width: 18,
@@ -1754,6 +1955,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       ),
     );
   }
+
   List<Widget> _statusChips() {
     if (_status == 'cancelado') {
       return [
@@ -1766,9 +1968,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         _isFullyPaid ? _green : _orange,
       ),
       _statusChip(
-        _status == 'entregado'
-            ? 'Entregado'
-            : 'Pendiente de entrega',
+        _status == 'entregado' ? 'Entregado' : 'Pendiente de entrega',
         _status == 'entregado' ? _green : _orange,
       ),
     ];
@@ -1780,9 +1980,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
-            onPressed: _saving
-                ? null
-                : () => Navigator.of(context).maybePop(),
+            onPressed:
+                _saving ? null : () => Navigator.of(context).maybePop(),
             style: TextButton.styleFrom(
               foregroundColor: _teal,
               padding: const EdgeInsets.symmetric(
@@ -1873,8 +2072,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           maxWidth: 1250,
                         ),
                         child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.stretch,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             _messageBanner(),
                             _header(),
@@ -1887,8 +2085,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                               _paymentSection(),
                             ] else
                               Row(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Expanded(
                                     flex: 11,
@@ -1910,9 +2107,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                             const SizedBox(height: 24),
                             Center(
                               child: SizedBox(
-                                width: mobile
-                                    ? double.infinity
-                                    : 320,
+                                width: mobile ? double.infinity : 320,
                                 height: 52,
                                 child: PrimaryButton(
                                   text: 'Imprimir ticket',
@@ -1930,7 +2125,185 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       ),
                     ),
                   ),
+      ),
+    );
+  }
+}
+
+class _TimeWheelDialog extends StatefulWidget {
+  const _TimeWheelDialog({required this.initial});
+  final TimeOfDay initial;
+  @override
+  State<_TimeWheelDialog> createState() => _TimeWheelDialogState();
+}
+
+class _TimeWheelDialogState extends State<_TimeWheelDialog> {
+  late int _period; 
+  late int _hour; 
+  late int _minute;
+  late final FixedExtentScrollController _periodCtrl;
+  late final FixedExtentScrollController _hourCtrl;
+  late final FixedExtentScrollController _minuteCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _period = widget.initial.period == DayPeriod.am ? 0 : 1;
+    _hour = widget.initial.hourOfPeriod == 0
+        ? 12
+        : widget.initial.hourOfPeriod;
+    _minute = widget.initial.minute;
+    _periodCtrl = FixedExtentScrollController(initialItem: _period);
+    _hourCtrl = FixedExtentScrollController(initialItem: _hour - 1);
+    _minuteCtrl = FixedExtentScrollController(initialItem: _minute);
+  }
+
+  @override
+  void dispose() {
+    _periodCtrl.dispose();
+    _hourCtrl.dispose();
+    _minuteCtrl.dispose();
+    super.dispose();
+  }
+
+  Widget _wheel({
+    required FixedExtentScrollController controller,
+    required int count,
+    required int selected,
+    required String Function(int) label,
+    required ValueChanged<int> onChanged,
+    bool loop = true,
+    bool bold = false,
+  }) {
+    final children = List.generate(count, (i) {
+      final isSel = i == selected;
+      return Center(
+        child: Text(
+          label(i),
+          style: TextStyle(
+            fontSize: bold ? 34 : (isSel ? 50 : 44),
+            fontWeight: bold
+                ? (isSel ? FontWeight.w800 : FontWeight.w400)
+                : FontWeight.w300,
+            color: isSel ? Colors.black : const Color(0xFFE0E0E0),
+          ),
+        ),
+      );
+    });
+    return ListWheelScrollView.useDelegate(
+      controller: controller,
+      itemExtent: 72,
+      physics: const FixedExtentScrollPhysics(),
+      perspective: 0.0001,
+      overAndUnderCenterOpacity: 1,
+      onSelectedItemChanged: (index) =>
+          setState(() => onChanged(index % count)),
+      childDelegate: loop
+          ? ListWheelChildLoopingListDelegate(children: children)
+          : ListWheelChildListDelegate(children: children),
+    );
+  }
+
+  Widget _divider() => Container(
+        width: 1,
+        margin: const EdgeInsets.symmetric(vertical: 14),
+        color: const Color(0xFFEEEEEE),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      insetPadding:
+          const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 24, 24, 8),
+              child: Text(
+                'Hora de entrega',
+                style: TextStyle(
+                  color: _textDark,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
                 ),
-              );
-            }
-          }
+              ),
+            ),
+            SizedBox(
+              height: 216,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _wheel(
+                      controller: _periodCtrl,
+                      count: 2,
+                      selected: _period,
+                      label: (i) => i == 0 ? 'AM' : 'PM',
+                      onChanged: (v) => _period = v,
+                      loop: false,
+                      bold: true,
+                    ),
+                  ),
+                  _divider(),
+                  Expanded(
+                    child: _wheel(
+                      controller: _hourCtrl,
+                      count: 12,
+                      selected: _hour - 1,
+                      label: (i) => (i + 1).toString().padLeft(2, '0'),
+                      onChanged: (v) => _hour = v + 1,
+                    ),
+                  ),
+                  _divider(),
+                  Expanded(
+                    child: _wheel(
+                      controller: _minuteCtrl,
+                      count: 60,
+                      selected: _minute,
+                      label: (i) => i.toString().padLeft(2, '0'),
+                      onChanged: (v) => _minute = v,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      style: _cancelStyle,
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('Cancelar'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: OutlinedButton(
+                      style: _acceptStyle,
+                      onPressed: () => Navigator.of(context).pop(
+                        TimeOfDay(
+                          hour: (_hour % 12) + (_period == 1 ? 12 : 0),
+                          minute: _minute,
+                        ),
+                      ),
+                      child: const Text('Aceptar'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

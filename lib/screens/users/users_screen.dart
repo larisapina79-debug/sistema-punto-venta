@@ -9,7 +9,6 @@ import '../../widgets/search.dart';
 import 'user_form_screen.dart';
 import 'user_detail_screen.dart' as detail;
 import '../branches/branch_screen.dart';
-
 const _red = Color(0xFFF4512A);
 const _borderGrey = Color(0xFFE0E0E0);
 const _accent = Color(0xFF63B7C4);
@@ -19,13 +18,11 @@ const _green = Color(0xFF1B7A2F);
 const _textDark = Color(0xFF171717);
 const _muted = Color(0xFF666666);
 const _purple = Color(0xFF6A1B9A);
-
 class _RoleStyle {
   final Color bg;
   final Color fg;
   final Color border;
   final Color accent;
-
   const _RoleStyle({
     required this.bg,
     required this.fg,
@@ -33,7 +30,6 @@ class _RoleStyle {
     required this.accent,
   });
 }
-
 _RoleStyle _roleStyle(String role) {
   switch (role.toLowerCase()) {
     case 'administrador':
@@ -66,15 +62,12 @@ _RoleStyle _roleStyle(String role) {
       );
   }
 }
-
 class UsersScreen extends StatefulWidget {
   const UsersScreen({super.key, this.initialBranchId});
   final String? initialBranchId;
-
   @override
   State<UsersScreen> createState() => _UsersScreenState();
 }
-
 class _UsersScreenState extends State<UsersScreen> {
   static const int _pageSize = 5;
   final _service = UsersService();
@@ -83,25 +76,25 @@ class _UsersScreenState extends State<UsersScreen> {
   String _search = '';
   int _page = 0;
   String? _filter;
-  bool _showOnlySelectedBranchUsers = false;
+
+  String? _branchFilter;
+  final GlobalKey _branchKey = GlobalKey();
+
   final Set<String> _updatingStatus = <String>{};
   bool get _puedeEditar {
     final rol = (Session.user?.roleUser ?? '').toLowerCase();
     return rol == 'administrador' || rol == 'supervisor';
   }
-
   @override
   void initState() {
     super.initState();
-    _showOnlySelectedBranchUsers = widget.initialBranchId != null;
+    _branchFilter = widget.initialBranchId;
   }
-
   @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
   }
-
   String _iniciales(String nombre) {
     final partes = nombre
         .trim()
@@ -115,7 +108,6 @@ class _UsersScreenState extends State<UsersScreen> {
     return (partes[0].substring(0, 1) + partes[1].substring(0, 1))
         .toUpperCase();
   }
-
   Widget _badge(String role) {
     final s = _roleStyle(role);
     return Text(
@@ -132,7 +124,6 @@ class _UsersScreenState extends State<UsersScreen> {
   }
   bool _esAdmin(UserModel u) =>
       u.roleUser.toLowerCase() == 'administrador';
-
   Widget _branchesButton(UserModel u) {
     final ids = u.idBranches.map((ref) => ref.id).toSet().toList();
     return SizedBox(
@@ -174,7 +165,6 @@ class _UsersScreenState extends State<UsersScreen> {
       ),
     );
   }
-
   void _openDialog(Widget child) {
     showDialog<void>(
       context: context,
@@ -201,7 +191,6 @@ class _UsersScreenState extends State<UsersScreen> {
       },
     );
   }
-
   void _openDetail(String id) => _openDialog(
         detail.UserDetailScreen(
           userId: id,
@@ -210,7 +199,6 @@ class _UsersScreenState extends State<UsersScreen> {
         ),
       );
   void _openForm() => _openDialog(const UserFormScreen());
-
   Future<void> _setStatus(String id, bool value) async {
     if (!_puedeEditar || id.isEmpty || _updatingStatus.contains(id)) return;
     setState(() => _updatingStatus.add(id));
@@ -228,7 +216,6 @@ class _UsersScreenState extends State<UsersScreen> {
       if (mounted) setState(() => _updatingStatus.remove(id));
     }
   }
-
   Widget _titulo(bool compact) {
     return Column(
       children: [
@@ -250,7 +237,6 @@ class _UsersScreenState extends State<UsersScreen> {
       ],
     );
   }
-
   Widget _searchField() {
     return Search(
       controller: _searchCtrl,
@@ -271,37 +257,166 @@ class _UsersScreenState extends State<UsersScreen> {
     );
   }
 
+
+Widget _branchDropdown(Map<String, String> branches) {
+  final nombre = _branchFilter == null
+      ? 'Sucursales'
+      : branches[_branchFilter] ?? 'Sucursal';
+  return LayoutBuilder(
+    builder: (context, constraints) {
+      final ancho = constraints.maxWidth;
+      return SizedBox(
+        height: 48,
+        child: PopupMenuButton<String>(
+          tooltip: '',
+          padding: EdgeInsets.zero,
+          offset: const Offset(0, 48),
+          constraints: BoxConstraints(
+            minWidth: ancho,
+            maxWidth: ancho,
+          ),
+          color: Colors.white,
+          elevation: 8,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: _accent, width: 1.5),
+          ),
+          onSelected: (value) {
+            setState(() {
+              _branchFilter = value == '__all__' ? null : value;
+              _page = 0;
+            });
+          },
+          itemBuilder: (context) {
+            return [
+              _branchOption('__all__', 'Todas'),
+              ...branches.entries.map(
+                (entry) => _branchOption(entry.key, entry.value),
+              ),
+            ];
+          },
+          child: Container(
+            key: _branchKey,
+            width: double.infinity,
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: _accent.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: _accent, width: 1.5),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Text(
+                    nombre,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.black,
+                    ),
+                  ),
+                ),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    color: _accent,
+                    size: 19,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+
+PopupMenuItem<String> _branchOption(String id, String nombre) {
+  final selected = id == '__all__'
+      ? _branchFilter == null
+      : _branchFilter == id;
+  return PopupMenuItem<String>(
+    value: id,
+    child: Row(
+      children: [
+        Container(
+          width: 30,
+          height: 30,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: selected ? _accent : Colors.white,
+            border: selected
+                ? null
+                : Border.all(
+                    color: const Color(0xFFDADADA),
+                    width: 2.5,
+                  ),
+          ),
+          child: selected
+              ? const Icon(
+                  Icons.check_rounded,
+                  color: Colors.white,
+                  size: 20,
+                )
+              : null,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            nombre,
+            style: const TextStyle(fontSize: 14),
+          ),
+        ),
+      ],
+    ),
+  );
+}
   Widget _nuevoButton() {
     return SizedBox(
       height: 48,
       child: NuevoButton(onPressed: _openForm),
     );
   }
+    Widget _barraBusquedaYRegistro() {
+      return _searchField();
+  }
 
- Widget _barraBusquedaYRegistro() {
-  return LayoutBuilder(
-    builder: (context, constraints) {
-      final mobile = constraints.maxWidth < 600;
-      if (!_puedeEditar) return _searchField();
-      if (mobile) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _searchField(),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: _nuevoButton(),
-            ),
-          ],
-        );
+  Widget _barraSucursalesYRegistro() {
+  return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    stream: _db.collection('branches').snapshots(),
+    builder: (context, branchSnap) {
+      final nombresSucursales = <String, String>{};
+      if (branchSnap.hasData) {
+        for (final doc in branchSnap.data!.docs) {
+          final data = doc.data();
+          final nombre = data['name_branch'] ??
+              data['branch_name'] ??
+              data['nameBranch'] ??
+              data['name'] ??
+              doc.id;
+          nombresSucursales[doc.id] = nombre.toString();
+        }
+      }
+      if (!_puedeEditar) {
+        return _branchDropdown(nombresSucursales);
       }
       return Row(
         children: [
-          Expanded(child: _searchField()),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 180,
+          Expanded(
+            child: _branchDropdown(nombresSucursales),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
             child: _nuevoButton(),
           ),
         ],
@@ -309,7 +424,6 @@ class _UsersScreenState extends State<UsersScreen> {
     },
   );
 }
-
   Widget _pillSwitch({
     required bool active,
     required ValueChanged<bool> onChanged,
@@ -350,7 +464,6 @@ class _UsersScreenState extends State<UsersScreen> {
       ),
     );
   }
-
   Widget _statusControl(String id, bool active) {
     final color = active ? _green : _red;
     final updating = _updatingStatus.contains(id);
@@ -385,7 +498,6 @@ class _UsersScreenState extends State<UsersScreen> {
       ],
     );
   }
-
   Widget _summaryCard({
     required String filtro,
     required Color color,
@@ -399,7 +511,6 @@ class _UsersScreenState extends State<UsersScreen> {
       onTap: () {
         setState(() {
           _filter = selected ? null : filtro;
-          _showOnlySelectedBranchUsers = false;
           _page = 0;
         });
       },
@@ -464,7 +575,6 @@ class _UsersScreenState extends State<UsersScreen> {
       ),
     );
   }
-
   Widget _summaryCards(List<UserModel> all) {
     final total = all.length;
     final active = all.where((u) => u.statusUser).length;
@@ -521,7 +631,6 @@ class _UsersScreenState extends State<UsersScreen> {
         note: 'acceso básico',
       ),
     ];
-
     Widget fila(List<Widget> items) {
       return Row(
         children: [
@@ -547,7 +656,6 @@ class _UsersScreenState extends State<UsersScreen> {
       },
     );
   }
-
   Widget _avatarBox(String nombre) {
     return Container(
       width: 72,
@@ -568,8 +676,53 @@ class _UsersScreenState extends State<UsersScreen> {
       ),
     );
   }
-
-  Widget _userCard(UserModel u) {
+Widget _sucursalesUsuario(
+  UserModel u,
+  Map<String, String> nombresSucursales,
+) {
+  if (_esAdmin(u)) return const SizedBox.shrink();
+  final nombres = u.idBranches
+      .map((ref) => nombresSucursales[ref.id])
+      .whereType<String>()
+      .where((nombre) => nombre.trim().isNotEmpty)
+      .toSet()
+      .toList()
+    ..sort();
+  final texto = nombres.isEmpty
+      ? 'Sin sucursal asignada'
+      : nombres.join(', ');
+  return SizedBox(
+    width: 125,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'Sucursal',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 14,
+            color: _muted,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          texto,
+          textAlign: TextAlign.center,
+          softWrap: true,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: _textDark,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+  Widget _userCard(
+  UserModel u,
+  Map<String, String> nombresSucursales,
+) {
     final active = u.statusUser;
     final info = Column(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -601,7 +754,6 @@ class _UsersScreenState extends State<UsersScreen> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= 760;
-            final isMobile = MediaQuery.sizeOf(context).width < 600;
             final barra = DecoratedBox(
               decoration: BoxDecoration(
                 color: active ? _accent : _red,
@@ -613,46 +765,55 @@ class _UsersScreenState extends State<UsersScreen> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(54, 12, 12, 12),
-                    child: Row(
-                      children: [
-                        _avatarBox(u.fullName),
-                        const SizedBox(width: 20),
-                        Expanded(flex: 3, child: info),
-                        const SizedBox(width: 12),
-                        if (_esAdmin(u))
-                          const SizedBox(width: 104)
-                        else
-                          _branchesButton(u),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 2,
-                          child: Center(child: _badge(u.roleUser)),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 2,
-                          child: Center(
-                            child: _puedeEditar
-                                ? _statusControl(u.idUser, active)
-                                : const SizedBox.shrink(),
+                      child: Row(
+                        children: [
+                          _avatarBox(u.fullName),
+                          const SizedBox(width: 20),
+                          Expanded(
+                            flex: 3,
+                            child: info,
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        const Text(
-                          'Ver detalles',
-                          style: TextStyle(
+                          if (!_esAdmin(u)) ...[
+                            SizedBox(
+                              width: 125,
+                              child: Transform.translate(
+                                offset: const Offset(-25, 0),
+                                child: _sucursalesUsuario(u, nombresSucursales),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            _branchesButton(u),
+                          ],
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 110,
+                            child: Center(child: _badge(u.roleUser)),
+                          ),
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 160,
+                            child: Center(
+                              child: _puedeEditar
+                                  ? _statusControl(u.idUser, active)
+                                  : const SizedBox.shrink(),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          const Text(
+                            'Ver detalles',
+                            style: TextStyle(
+                              color: _accent,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const Icon(
+                            Icons.chevron_right_rounded,
                             color: _accent,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
+                            size: 22,
                           ),
-                        ),
-                        const Icon(
-                          Icons.chevron_right_rounded,
-                          color: _accent,
-                          size: 22,
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                   ),
                   Positioned(
                     left: 26,
@@ -672,36 +833,57 @@ class _UsersScreenState extends State<UsersScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _avatarBox(u.fullName),
                           const SizedBox(width: 12),
-                          Expanded(child: info),
-                          if (isMobile) ...[
-                            const Text(
-                              'Ver detalles',
-                              style: TextStyle(
-                                color: _accent,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                info,
+                                if (!_esAdmin(u)) ...[
+                                  const SizedBox(height: 10),
+                                  _branchesButton(u),
+                                ],
+                              ],
                             ),
-                            const SizedBox(width: 4),
-                          ],
-                          const Icon(
-                            Icons.chevron_right_rounded,
-                            color: _accent,
-                            size: 22,
+                          ),
+                          const SizedBox(width: 8),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Text(
+                                    'Ver detalles',
+                                    style: TextStyle(
+                                      color: _accent,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: _accent,
+                                    size: 22,
+                                  ),
+                                ],
+                              ),
+                              if (!_esAdmin(u)) ...[
+                                const SizedBox(height: 10),
+                                SizedBox(
+                                  width: 125,
+                                  child: _sucursalesUsuario(u, nombresSucursales),
+                                ),
+                              ],
+                            ],
                           ),
                         ],
                       ),
                       const SizedBox(height: 12),
-                      if (!_esAdmin(u)) ...[
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: _branchesButton(u),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
                       LayoutBuilder(
                         builder: (context, constraints) {
                           if (!_puedeEditar) {
@@ -749,7 +931,6 @@ class _UsersScreenState extends State<UsersScreen> {
       ),
     );
   }
-
   Widget _pageButton(
     String label, {
     bool selected = false,
@@ -794,7 +975,6 @@ class _UsersScreenState extends State<UsersScreen> {
       ),
     );
   }
-
   Widget _pagination(int total, int totalPages, int start, int end) {
     final canPrev = _page > 0;
     final canNext = _page < totalPages - 1;
@@ -804,7 +984,6 @@ class _UsersScreenState extends State<UsersScreen> {
     final last = (first + visible) < totalPages
         ? first + visible
         : totalPages;
-
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -845,7 +1024,6 @@ class _UsersScreenState extends State<UsersScreen> {
       ],
     );
   }
-
   Widget _emptyUsers() {
     return const Padding(
       padding: EdgeInsets.symmetric(vertical: 60),
@@ -874,7 +1052,6 @@ class _UsersScreenState extends State<UsersScreen> {
       ),
     );
   }
-
   @override
   Widget build(BuildContext context) {
     final isMobile = MediaQuery.of(context).size.width < 600;
@@ -907,16 +1084,11 @@ class _UsersScreenState extends State<UsersScreen> {
                   );
                 }
                 final todos = snap.data!;
-                final branchId = widget.initialBranchId;
-                final all = _showOnlySelectedBranchUsers && branchId != null
+                final all = _branchFilter == null
                     ? todos
-                        .where(
-                          (u) => u.idBranches.any(
-                            (ref) => ref.id == branchId,
-                          ),
-                        )
-                        .toList()
-                    : todos;
+                    : todos.where((u) {
+                        return u.branchIds.contains(_branchFilter);
+                      }).toList();
                 final users = all.where((u) {
                   final matches =
                       u.fullName.toLowerCase().contains(_search) ||
@@ -966,13 +1138,36 @@ class _UsersScreenState extends State<UsersScreen> {
                           _titulo(isMobile),
                           const SizedBox(height: 22),
                           _barraBusquedaYRegistro(),
+                          const SizedBox(height: 10),
+                          _barraSucursalesYRegistro(),
                           const SizedBox(height: 18),
                           _summaryCards(all),
                           const SizedBox(height: 18),
                           if (pageUsers.isEmpty)
                             _emptyUsers()
                           else
-                            ...pageUsers.map(_userCard),
+                            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                              stream: _db.collection('branches').snapshots(),
+                              builder: (context, branchSnap) {
+                                final nombresSucursales = <String, String>{};
+                                if (branchSnap.hasData) {
+                                  for (final doc in branchSnap.data!.docs) {
+                                    final data = doc.data();
+                                    final nombre = data['name_branch'] ??
+                                        data['branch_name'] ??
+                                        data['nameBranch'] ??
+                                        data['name'] ??
+                                        doc.id;
+                                    nombresSucursales[doc.id] = nombre.toString();
+                                  }
+                                }
+                                return Column(
+                                  children: pageUsers
+                                      .map((u) => _userCard(u, nombresSucursales))
+                                      .toList(),
+                                );
+                              },
+                            ),
                         ],
                       ),
                     ),
@@ -1000,7 +1195,6 @@ class _UsersScreenState extends State<UsersScreen> {
     );
   }
 }
-
 class _PressableCard extends StatefulWidget {
   const _PressableCard({
     required this.onTap,
@@ -1011,7 +1205,6 @@ class _PressableCard extends StatefulWidget {
   @override
   State<_PressableCard> createState() => _PressableCardState();
 }
-
 class _PressableCardState extends State<_PressableCard> {
   bool _pressed = false;
   void _set(bool value) {
@@ -1019,7 +1212,6 @@ class _PressableCardState extends State<_PressableCard> {
       setState(() => _pressed = value);
     }
   }
-
   @override
   Widget build(BuildContext context) {
     return Listener(

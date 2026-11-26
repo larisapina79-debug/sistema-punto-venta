@@ -8,25 +8,6 @@ class CashClosureService {
       _db.collection('sales');
   CollectionReference<Map<String, dynamic>> get _orders =>
       _db.collection('orders');
-      
-  Future<double> _cashFromSale(Map<String, dynamic> sale) async {
-    final methods = sale['payment_method'];
-    if (methods is! List) return 0;
-    double total = 0;
-    for (final raw in methods) {
-      if (raw is! Map) continue;
-      var name = (raw['payment_methods_name'] ?? '').toString().trim();
-      final methodId = (raw['id_payment_methods'] ?? '').toString().trim();
-      if (name.isEmpty && methodId.isNotEmpty) {
-        final method = await _db.collection('payment_methods').doc(methodId).get();
-        name = (method.data()?['payment_methods_name'] ?? '').toString().trim();
-      }
-      if (name.toLowerCase() == 'efectivo') {
-        total += _toDouble(raw['amount']);
-      }
-    }
-    return total;
-  }
   Future<String> openCashRegister({
     required String idBranch,
     required String idUser,
@@ -64,7 +45,7 @@ class CashClosureService {
       idClosure: doc.id,
       openingDate: openingDate,
       initialCash: initialCash,
-      expectedCash: configuredInitialCash ?? initialCash,
+      expectedCash: initialCash,
       idBranch: branch,
       idUsers: user,
       statusClosing: false,
@@ -80,7 +61,6 @@ class CashClosureService {
     await doc.set(closureData);
     return doc.id;
   }
-
   Future<CashClosureModel?> getOpenCashRegister({
     required String idBranch,
     required String idUser,
@@ -114,7 +94,6 @@ class CashClosureService {
     });
     return CashClosureModel.fromFirestore(matches.first);
   }
-
   Future<String?> getOpenClosureId({
     required String idBranch,
     required String idUser,
@@ -125,7 +104,6 @@ class CashClosureService {
     );
     return closure?.idClosure;
   }
-
   Future<CashClosureModel?> getCashClosureById(
     String idClosure,
   ) async {
@@ -154,100 +132,90 @@ class CashClosureService {
       return list;
     });
   }
-
-  Future<Map<String, dynamic>> calculateSalesSummary(
-    String idClosure,
-  ) async {
-    final id = idClosure.trim();
-    if (id.isEmpty) {
-      throw Exception('No se identificó la caja.');
+  Future<Map<String, dynamic>> calculateSalesSummary(String idClosure) async {
+    final closure = await getCashClosureById(idClosure);
+    if (closure == null) throw Exception('No se encontró la caja.');
+    final snapshot = await _sales.where('id_cash_closures', isEqualTo: idClosure.trim())
+    .where('sale_status', isEqualTo: true).get();
+    final totals = <String, double>{};
+    final saleDetails = <String, List<double>>{};
+    final catalog = await _db.collection('payment_methods').get();
+    final definitions = {for (final doc in catalog.docs) doc.id: doc.data()};
+    final activeNames = <String>{};
+    for (final data in definitions.values) {
+      final name = (data['payment_methods_name'] ?? '').toString().trim();
+      if (name.isNotEmpty && data['payment_methods_satatus'] == true) {
+        activeNames.add(_methodKey(name));
+      }
     }
-    final snapshot = await _sales
-        .where('id_cash_closures', isEqualTo: id)
-        .where('sale_status', isEqualTo: true)
-        .get();
-    double totalSale = 0;
-    double cashSale = 0;
-    int saleCount = 0;
-
+    double cashSales = 0;
+    double total = 0;
     for (final doc in snapshot.docs) {
       final data = doc.data();
-      totalSale += _toDouble(data['total_sale']);
-      cashSale += await _cashFromSale(data);
-      saleCount++;
+      total += _toDouble(data['total_sale']);
+      final perSale = <String, double>{};
+      final methods = data['payment_method'];
+      if (methods is! List) continue;
+      for (final item in methods) {
+        if (item is! Map) continue;
+        final id = (item['id_payment_methods'] ?? '').toString().trim();
+        final definition = definitions[id];
+        final name = _resolvePaymentName(item, definition);
+        final amount = _toDouble(item['amount']);
+        totals[name] = (totals[name] ?? 0) + amount;
+        perSale[name] = (perSale[name] ?? 0) + amount;
+        if (_isCashPayment(item, definition, name)) cashSales += amount;
+      }
+      for (final entry in perSale.entries) {
+        saleDetails.putIfAbsent(entry.key, () => <double>[]).add(entry.value);
+      }
+    }
+    final now = closure.closingDate ?? DateTime.now();
+    final day = DateTime(now.year, now.month, now.day);
+    final next = DateTime(now.year, now.month, now.day + 1);
+    final daily = await _sales.where('id_branch', isEqualTo: closure.idBranch).get();
+    double dailyTotal = 0;
+    for (final doc in daily.docs) {
+      final data = doc.data();
+      final date = data['sale_data'];
+      if (data['sale_status'] != true || data['id_users'] != closure.idUsers || date is! Timestamp) continue;
+      final time = date.toDate();
+      if (!time.isBefore(day) && time.isBefore(next)) dailyTotal += _toDouble(data['total_sale']);
+    }
+    final orders = await calculateOrderPaymentsSummary(idClosure);
+    final orderMethods = Map<String, double>.from(orders['payment_methods'] as Map);
+    for (final name in activeNames) {
+      totals.putIfAbsent(name, () => 0.0);
+      orderMethods.putIfAbsent(name, () => 0.0);
     }
     return {
-      'total_sale': totalSale,
-      'cash_sale': cashSale,
-      'sale_count': saleCount,
+      'total_sale': total, 'cash_sale': cashSales,
+      'sale_count': snapshot.docs.length, 'daily_total_sale': dailyTotal,
+      'sale_payment_details': saleDetails,
+      'sale_payment_methods': totals, 'order_payment_methods': orderMethods,
+      'cash_order': orders['cash_received'],
+      'total_order': orders['total_received'],
     };
   }
-
-  Future<Map<String, double>> calculatePaymentMethodSummary(
-    String idClosure,
-  ) async {
-    final id = idClosure.trim();
-    if (id.isEmpty) {
-      throw Exception('No se identificó la caja.');
-    }
-    final salesSnapshot = await _sales
-        .where('id_cash_closures', isEqualTo: id)
-        .where('sale_status', isEqualTo: true)
-        .get();
-    final paymentMethodsRef = _db.collection('payment_methods');
-    final Map<String, double> totals = {};
-    final Set<String> paymentMethodIds = {};
-    for (final saleDoc in salesSnapshot.docs) {
-      final sale = saleDoc.data();
-      final methods = sale['payment_method'];
-      if (methods is! List) continue;
-      for (final item in methods) {
-        if (item is! Map) continue;
-        final methodId =
-            item['id_payment_methods']?.toString().trim() ?? '';
-        if (methodId.isNotEmpty) {
-          paymentMethodIds.add(methodId);
-        }
-      }
-    }
-    final Map<String, String> methodNames = {};
-    await Future.wait(
-      paymentMethodIds.map((methodId) async {
-        final methodDoc =
-            await paymentMethodsRef.doc(methodId).get();
-        if (methodDoc.exists) {
-          final methodData = methodDoc.data();
-          methodNames[methodId] =
-              methodData?['payment_methods_name']?.toString() ??
-                  'Método de pago';
-        } else {
-          methodNames[methodId] = 'Método de pago';
-        }
-      }),
-    );
-    for (final saleDoc in salesSnapshot.docs) {
-      final sale = saleDoc.data();
-      final methods = sale['payment_method'];
-      if (methods is! List) continue;
-      for (final item in methods) {
-        if (item is! Map) continue;
-        final methodId =
-            item['id_payment_methods']?.toString().trim() ?? '';
-        if (methodId.isEmpty) continue;
-        final amount = _toDouble(item['amount']);
-        if (!amount.isFinite) continue;
-        final methodName =
-            methodNames[methodId] ?? 'Método de pago';
-        final normalizedName = methodName.trim().isEmpty
-            ? 'Método de pago'
-            : methodName.trim();
-        totals[normalizedName] =
-            (totals[normalizedName] ?? 0) + amount;
-      }
-    }
-    return totals;
+  String _resolvePaymentName(Map payment, Map<String, dynamic>? definition) {
+    final current = (definition?['payment_methods_name'] ?? '').toString().trim();
+    if (current.isNotEmpty) return _methodKey(current);
+    return _methodKey((payment['payment_methods_name'] ?? payment['name']
+     ?? payment['payment_method'] ?? '').toString());
   }
-  
+
+  bool _isCashPayment(Map payment, Map<String, dynamic>? definition, String name) {
+    final flag = payment['is_cash'] ?? definition?['is_cash'];
+    if (flag is bool) return flag;
+    final savedName = _methodKey((payment['payment_methods_name'] ?? payment['name'] ?? '').toString());
+    return name == 'efectivo' || savedName == 'efectivo';
+  }
+
+  String _methodKey(String name) => name.trim().isEmpty ? 'método no identificado' : name.trim().toLowerCase();
+  Future<Map<String, double>> calculatePaymentMethodSummary(String idClosure) async {
+    final summary = await calculateSalesSummary(idClosure);
+    return Map<String, double>.from(summary['sale_payment_methods'] as Map);
+  }
   Future<Map<String, dynamic>> calculateOrderPaymentsSummary(
     String idClosure,
   ) async {
@@ -261,18 +229,12 @@ class CashClosureService {
     final branchId = closure.idBranch.trim();
     final methodsSnapshot =
         await _db.collection('payment_methods').get();
-    final methodNames = <String, String>{};
-    for (final doc in methodsSnapshot.docs) {
-      final name =
-          (doc.data()['payment_methods_name'] ?? '')
-              .toString()
-              .trim();
-      if (name.isNotEmpty) {
-        methodNames[doc.id] = name;
-      }
-    }
+    final definitions = {for (final doc in methodsSnapshot.docs) doc.id: doc.data()};
+    double cashReceived = 0;
     final totals = <String, double>{};
     final orderIds = <String>[];
+    final orderDetails = <String, List<double>>{};
+    final perOrder = <String, double>{};
     double totalReceived = 0;
     bool inPeriod(dynamic value) {
       DateTime? date;
@@ -284,24 +246,6 @@ class CashClosureService {
       if (date == null) return false;
       return !date.isBefore(start) && !date.isAfter(end);
     }
-    String resolveMethod(Map payment) {
-      final id =
-          (payment['id_payment_methods'] ?? '')
-              .toString()
-              .trim();
-      if (id.isNotEmpty && methodNames.containsKey(id)) {
-        return methodNames[id]!;
-      }
-      final name = (
-        payment['payment_methods_name'] ??
-        payment['name'] ??
-        payment['payment_method'] ??
-        ''
-      ).toString().trim();
-      return name.isNotEmpty
-          ? name
-          : 'Método no identificado';
-    }
     double addMethods(dynamic value) {
       if (value is! List) return 0;
       double subtotal = 0;
@@ -309,8 +253,12 @@ class CashClosureService {
         if (item is! Map) continue;
         final amount = _toDouble(item['amount']);
         if (!amount.isFinite || amount <= 0) continue;
-        final name = resolveMethod(item);
+        final id = (item['id_payment_methods'] ?? '').toString().trim();
+        final definition = definitions[id];
+        final name = _resolvePaymentName(item, definition);
+        if (_isCashPayment(item, definition, name)) cashReceived += amount;
         totals[name] = (totals[name] ?? 0) + amount;
+        perOrder[name] = (perOrder[name] ?? 0) + amount;
         subtotal += amount;
       }
       return subtotal;
@@ -329,6 +277,7 @@ class CashClosureService {
                   .trim()
               : (branchValue ?? '').toString().trim();
       if (orderBranch != branchId) continue;
+      perOrder.clear();
       double receivedForOrder = 0;
       final initialUser = (
         order['initial_payment_registered_by_id'] ??
@@ -360,17 +309,27 @@ class CashClosureService {
       }
       if (receivedForOrder > 0) {
         orderIds.add(doc.id);
+        for (final entry in perOrder.entries) {
+          orderDetails.putIfAbsent(entry.key, () => <double>[]).add(entry.value);
+        }
         totalReceived += receivedForOrder;
       }
     }
+    for (final definition in definitions.values) {
+      final name = (definition['payment_methods_name'] ?? '').toString().trim();
+      if (name.isNotEmpty && definition['payment_methods_satatus'] == true) {
+        totals.putIfAbsent(_methodKey(name), () => 0.0);
+      }
+    }
     return {
+      'order_payment_details': orderDetails,
       'order_count': orderIds.length,
       'order_ids': orderIds,
       'total_received': totalReceived,
+      'cash_received': cashReceived,
       'payment_methods': totals,
     };
   }
-
   double _toDouble(dynamic value) {
     if (value is num) return value.toDouble();
     if (value is String) {
@@ -381,7 +340,6 @@ class CashClosureService {
     }
     return 0;
   }
-
   Future<void> closeCashRegister({
     required String idClosure,
     required double recordedCash,
@@ -406,27 +364,17 @@ class CashClosureService {
       if (data['status_closing'] == true) {
         throw Exception('Esta caja ya fue cerrada.');
       }
-      final salesSnapshot = await _sales
-          .where('id_cash_closures', isEqualTo: id)
-          .where('sale_status', isEqualTo: true)
-          .get();
-      double totalSale = 0;
-      double cashSale = 0;
-      int saleCount = 0;
-      for (final saleDoc in salesSnapshot.docs) {
-        final sale = saleDoc.data();
-        totalSale += _toDouble(sale['total_sale']);
-        cashSale += await _cashFromSale(sale);
-        saleCount++;
+      final summary = await calculateSalesSummary(id);
+      summary.remove('sale_payment_details');
+      final expectedCash = _toDouble(data['initial_cash']) + _toDouble
+      (summary['cash_sale']) + _toDouble(summary['cash_order']);
+      final difference = ((recordedCash - expectedCash) * 100).round() / 100;
+      if (difference < 0 && (closingComment?.trim().isEmpty ?? true)) {
+        throw Exception('Escribe el motivo del faltante de efectivo.');
       }
-      final initialCash = _toDouble(data['initial_cash']);
-      final expectedCash = initialCash + cashSale;
-      final difference = recordedCash - expectedCash;
       transaction.update(docRef, {
         'closing_date': Timestamp.now(),
-        'total_sale': totalSale,
-        'cash_sale': cashSale,
-        'sale_count': saleCount,
+        ...summary,
         'expected_cash': expectedCash,
         'recorded_cash': recordedCash,
         'difference': difference,

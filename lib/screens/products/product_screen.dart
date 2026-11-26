@@ -20,7 +20,6 @@ const _green = Color(0xFF1B7A2F);
 const _textDark = Color(0xFF171717);
 const _muted = Color(0xFF666666);
 const _hint = Color(0xFF9E9E9E);
-
 class ProductScreen extends StatefulWidget {
   const ProductScreen({
     super.key,
@@ -32,9 +31,10 @@ class ProductScreen extends StatefulWidget {
   @override
   State<ProductScreen> createState() => _ProductScreenState();
 }
-
 class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderStateMixin {
   late final AnimationController _stockAlertController;
+  Timer? _branchRotateTimer;
+  final ValueNotifier<int> _branchRotateIndex = ValueNotifier<int>(0);
   static const int _pageSize = 5;
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final InventoryService _inventoryService = InventoryService();
@@ -43,7 +43,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
   final GlobalKey _categoryKey = GlobalKey();
   final GlobalKey _branchKey = GlobalKey();
   final GlobalKey _saleTypeKey = GlobalKey();
-
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _catSub;
   StreamSubscription<List<Map<String, dynamic>>>? _inventorySub;
   StreamSubscription<List<Map<String, dynamic>>>? _branchSub;
@@ -70,7 +69,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
   bool get _canManageCatalog => _isAdmin || _isSupervisor;
  Set<String> get _assignedBranchIds {
   final branches = Session.user?.idBranches ?? [];
-
   return branches
       .map((branch) => branch.id)
       .where((id) => id.isNotEmpty)
@@ -84,14 +82,18 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
   @override
  void initState() {
   super.initState();
-  if (widget.initialStockFilter == 'por_agotarse') {
-  _filter = 'por_agotarse';
-}
+  if (widget.initialStockFilter == 'por_agotarse' ||
+      widget.initialStockFilter == 'agotados') {
+    _filter = widget.initialStockFilter;
+  }
   if (widget.initialBranchId != null &&
     widget.initialBranchId!.isNotEmpty) {
     _branchFilter = widget.initialBranchId;
     _showOnlySelectedBranchProducts = true;
   }
+  _branchRotateTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+    if (mounted) _branchRotateIndex.value++;
+  });
   _stockAlertController = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1100),
@@ -159,6 +161,8 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
     _branchSub?.cancel();
     _catalogSettingsSub?.cancel();
     _stockAlertController.dispose();
+    _branchRotateTimer?.cancel();
+    _branchRotateIndex.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -212,8 +216,11 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
     ].any((value) => value.toLowerCase().contains(_search));
   }
   String _referenceId(dynamic value) {
+    if (value == null) return '';
     if (value is DocumentReference) return value.id;
-    return value?.toString().trim() ?? '';
+    final text = value.toString().trim();
+    if (text.isEmpty) return '';
+    return text.split('/').last;
   }
   String _inventoryProductId(Map<String, dynamic> data) {
     for (final key in [
@@ -277,18 +284,54 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
     }
     return total;
   }
-  int _outOfStockCount() {
-    final productIds = _inventoryRows
-        .where((item) =>
-            item['inventory_status'] == true &&
-            _inventoryMatchesBranch(item))
-        .map(_inventoryProductId)
-        .where((id) => id.isNotEmpty)
-        .toSet();
-    return productIds
-        .where((id) => _stockForProduct(id) <= 10)
-        .length;
+
+Set<String> _lowStockProductIds() {
+  final ids = <String>{};
+  final activeBranchIds = _branches.map((b) => _text(b['id'])).toSet();
+  for (final item in _inventoryRows) {
+    if (item['inventory_status'] != true ||
+        !_inventoryMatchesBranch(item)) {
+      continue;
+    }
+    final branchId = _inventoryBranchId(item);
+    final productId = _inventoryProductId(item);
+    if (branchId.isEmpty ||
+        productId.isEmpty ||
+        !activeBranchIds.contains(branchId)) {
+      continue;
+    }
+    if (_priceValue(item['stock']) <= 10) {
+      ids.add(productId);
+    }
   }
+  return ids;
+}
+
+List<String> _outOfStockBranchNames(Set<String> visibleLowStockIds) {
+  final branchIds = <String>{};
+  final activeBranchIds = _branches.map((b) => _text(b['id'])).toSet();
+  for (final item in _inventoryRows) {
+    if (item['inventory_status'] != true ||
+        !_inventoryMatchesBranch(item)) {
+      continue;
+    }
+    final branchId = _inventoryBranchId(item);
+    if (!activeBranchIds.contains(branchId) ||
+        !visibleLowStockIds.contains(_inventoryProductId(item))) {
+      continue;
+    }
+    if (_priceValue(item['stock']) <= 10) {
+      branchIds.add(branchId);
+    }
+  }
+  return (_branches
+      .where((b) => branchIds.contains(_text(b['id'])))
+      .map((b) => _text(b['branch_name']))
+      .where((name) => name.isNotEmpty)
+      .toSet()
+      .toList()..sort());
+}
+
   String _saleTypeId(Map<String, dynamic> data) {
     for (final key in [
       'id_type',
@@ -320,7 +363,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
   ) {
     final raw = product['sale_types'];
     final result = <Map<String, dynamic>>[];
-
     if (raw is List) {
       for (final item in raw) {
         if (item is Map) {
@@ -369,6 +411,28 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
     }
     return result;
   }
+  bool _hasPromotion(Map<String, dynamic> product) {
+    if (!_isActive(product)) return false;
+    for (final type in _getProductSaleTypes(product)) {
+      if (type['status'] == false) continue;
+      if (_branchFilter != null &&
+      _disabledSaleTypes.contains(_text(type['_id']))) {
+        continue;
+      }
+      final raw = type['promotion'];
+      if (raw is! Map) continue;
+      final promo = Map<String, dynamic>.from(raw);
+      final minQty = _priceValue(promo['min_quantity']);
+      final discount = _priceValue(promo['discount_value']);
+      if (minQty >= 1 && discount > 0 &&
+          (promo['discount_type'] == 'percent' ||
+           promo['discount_type'] == 'amount')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   void _updateSaleTypes(
     List<QueryDocumentSnapshot<Map<String, dynamic>>> products,
   ) {
@@ -489,7 +553,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
     }
   }
 
-  
   Future<void> _openBranchMenu() async {
   if (_isEmployee) return;
   final box =
@@ -518,10 +581,8 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
   final searchCtrl = TextEditingController();
   final focusNode = FocusNode();
   final selectedCompleter = Completer<String?>();
-
   OverlayEntry? entry;
   String query = '';
-
   void closeMenu([String? value]) {
     entry?.remove();
     entry?.dispose();
@@ -538,7 +599,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
             final name = _text(branch['branch_name']);
             return name.toLowerCase().contains(query);
           }).toList();
-
           Widget option(String id, String name, bool selected) {
             return InkWell(
               onTap: () => closeMenu(id),
@@ -743,7 +803,6 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
   _watchCatalogSettings();
 }
 
-
   Widget _branchFilterField() {
     Map<String, dynamic>? selected;
     for (final branch in _branches) {
@@ -809,6 +868,7 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
   }
 
   void _openDetail(String id) {
+    if (!_canManageCatalog) return;
     showDialog<void>(
       context: context,
       barrierColor: Colors.black54,
@@ -834,8 +894,8 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
       },
     );
   }
-
   void _openForm() {
+    if (!_canManageCatalog) return;
     showDialog<void>(
       context: context,
       barrierColor: Colors.black54,
@@ -1096,7 +1156,6 @@ Widget _circuloSeleccion(bool selected) {
     );
   }
 
-
 Future<String?> _openSearchableCatalogMenu({
   required GlobalKey anchorKey,
   required String allLabel,
@@ -1336,7 +1395,6 @@ Future<String?> _openSearchableCatalogMenu({
   return result;
 }
 
-
 Future<void> _openCategoryMenu(
   Map<String, int> counts,
 ) async {
@@ -1358,7 +1416,6 @@ Future<void> _openCategoryMenu(
       'active': 'true',
     },
   ];
-
   final result = await _openSearchableCatalogMenu(
     anchorKey: _categoryKey,
     allLabel: 'Todas',
@@ -1390,7 +1447,6 @@ Future<void> _openCategoryMenu(
     );
   }
 
- 
 Future<void> _openSaleTypeMenu() async {
   final options = _saleTypes
       .where((item) =>
@@ -1436,7 +1492,6 @@ Future<void> _openSaleTypeMenu() async {
     );
   }
 
-
 Widget _barraBusquedaYRegistro(
   Map<String, int> counts,
 ) {
@@ -1467,8 +1522,10 @@ Widget _barraBusquedaYRegistro(
             Row(
               children: [
                 Expanded(child: _saleTypeFilterField()),
-                const SizedBox(width: 8),
-                Expanded(child: _nuevoButton()),
+                if (_canManageCatalog) ...[
+                  const SizedBox(width: 8),
+                  Expanded(child: _nuevoButton()),
+                ],
               ],
             ),
           ] else ...[
@@ -1483,8 +1540,10 @@ Widget _barraBusquedaYRegistro(
                 ),
                 const SizedBox(width: 8),
                 Expanded(child: _saleTypeFilterField()),
-                const SizedBox(width: 8),
-                Expanded(child: _nuevoButton()),
+                if (_canManageCatalog) ...[
+                  const SizedBox(width: 8),
+                  Expanded(child: _nuevoButton()),
+                ],
               ],
             ),
           ],
@@ -1494,43 +1553,27 @@ Widget _barraBusquedaYRegistro(
   );
 }
 
-
-  
 Widget _summaryCard({
   required String filtro,
   required Color color,
   required String label,
   required int value,
   required String note,
+  List<String> branchesNote = const [],
 }) {
   final selected = _filter == filtro;
   final alert = filtro == 'agotados' && value > 0;
-
   return AnimatedBuilder(
     animation: _stockAlertController,
     builder: (context, _) {
       final pulse = alert ? _stockAlertController.value : 0.0;
-
       return InkWell(
-        borderRadius: BorderRadius.circular(14),
-       onTap: () {
-          final clearedBranch =
-              _showOnlySelectedBranchProducts && !_isEmployee;
+        borderRadius: BorderRadius.circular(14),    
+        onTap: () {
           setState(() {
             _filter = selected ? null : filtro;
-            if (clearedBranch) {
-              _showOnlySelectedBranchProducts = false;
-              _branchFilter = null;
-              _categoryFilter = null;
-              _saleTypeFilter = null;
-              _disabledCategories = {};
-              _disabledSaleTypes = {};
-            }
             _page = 0;
           });
-          if (clearedBranch) {
-            _watchCatalogSettings();
-          }
         },
         child: Container(
           height: 104,
@@ -1603,6 +1646,25 @@ Widget _summaryCard({
                             color: Colors.black45,
                           ),
                         ),
+                        if (alert && branchesNote.isNotEmpty)
+                          ValueListenableBuilder<int>(
+                            valueListenable: _branchRotateIndex,
+                            builder: (context, index, _) {
+                              final branchName =
+                                  branchesNote[index % branchesNote.length];
+                              return Text(
+                                'Sucursal: $branchName',
+                                maxLines: 1,
+                                textAlign: TextAlign.center,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFFE65100),
+                                ),
+                              );
+                            },
+                          ),
                       ],
                     ),
                   ),
@@ -1620,6 +1682,8 @@ Widget _summaryCard({
   Widget _summaryCards(
     List<QueryDocumentSnapshot<Map<String, dynamic>>> all,
     int agotados,
+    List<String> lowStockBranchNames,
+    int promociones,
   ) {
     final active = all.where((doc) => _isActive(doc.data())).length;
     final total = all.length;
@@ -1651,58 +1715,45 @@ Widget _summaryCard({
         label: 'Productos agotados',
         value: agotados,
         note: '10 piezas o menos',
+        branchesNote: lowStockBranchNames,
+      ),
+      _summaryCard(
+        filtro: 'promociones',
+        color: _accent,
+        label: 'Productos en promoción',
+        value: promociones,
+        note: 'Con descuento disponible',
       ),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth >= 760) {
+        final wide = constraints.maxWidth >= 760;
+        final gap = constraints.maxWidth >= 420 ? 10.0 : 8.0;
+        if (wide) {
           return Row(
             children: [
               for (int i = 0; i < cards.length; i++) ...[
-                if (i > 0) const SizedBox(width: 10),
+                if (i > 0) SizedBox(width: gap),
                 Expanded(child: cards[i]),
               ],
             ],
           );
         }
-        if (constraints.maxWidth >= 420) {
-          return Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(child: cards[0]),
-                  const SizedBox(width: 10),
-                  Expanded(child: cards[1]),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(child: cards[2]),
-                  const SizedBox(width: 10),
-                  Expanded(child: cards[3]),
-                ],
-              ),
-            ],
-          );
-        }
         return Column(
           children: [
-            Row(
-              children: [
-                Expanded(child: cards[0]),
-                const SizedBox(width: 8),
-                Expanded(child: cards[1]),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(child: cards[2]),
-                const SizedBox(width: 8),
-                Expanded(child: cards[3]),
-              ],
-            ),
+            Row(children: [
+              Expanded(child: cards[0]),
+              SizedBox(width: gap),
+              Expanded(child: cards[1]),
+            ]),
+            SizedBox(height: gap),
+            Row(children: [
+              Expanded(child: cards[2]),
+              SizedBox(width: gap),
+              Expanded(child: cards[3]),
+            ]),
+            SizedBox(height: gap),
+            cards[4],
           ],
         );
       },
@@ -1856,6 +1907,52 @@ Widget _summaryCard({
 
   
 Widget _stockDato(String productId) {
+  if (_filter == 'agotados' || _filter == 'por_agotarse') {
+    final activeBranchIds = _branches.map((b) => _text(b['id'])).toSet();
+    final lowByBranch = <String, double>{};
+    for (final item in _inventoryRows) {
+    if (item['inventory_status'] != true ||
+    !_inventoryMatchesBranch(item) ||
+    _inventoryProductId(item) != productId) {
+      continue;
+    }
+      final branchId = _inventoryBranchId(item);
+      if (!activeBranchIds.contains(branchId)) continue;
+      lowByBranch[branchId] = (lowByBranch[branchId] ?? 0) +
+          _priceValue(item['stock']);
+    }
+    final limit = _filter == 'por_agotarse' ? 5 : 10;
+    final low = lowByBranch.entries
+        .where((entry) => entry.value <= limit &&
+            (_filter != 'por_agotarse' || entry.value > 0))
+        .toList()
+      ..sort((a, b) => a.value.compareTo(b.value));
+    if (low.isNotEmpty) {
+      final branch = low.first;
+      final matchingBranches = _branches.where(
+          (b) => _text(b['id']) == branch.key);
+      final branchName = matchingBranches.isEmpty
+          ? 'Sucursal'
+          : _text(matchingBranches.first['branch_name']);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _dato('Existencias',
+              NumberFormat('#,##0.00', 'en_US').format(branch.value)),
+          Text(
+            'Sucursal: $branchName',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFFE65100),
+            ),
+          ),
+        ],
+      );
+    }
+  }
   return _dato(
     'Existencias',
     NumberFormat('#,##0.00', 'en_US')
@@ -1906,7 +2003,7 @@ Widget _productCard(
     ],
   );
   return _PressableProductCard(
-    onTap: () => _openDetail(id),
+    onTap: _canManageCatalog ? () => _openDetail(id) : null,
     child: ClipRRect(
       borderRadius: BorderRadius.circular(13),
       child: LayoutBuilder(
@@ -1919,7 +2016,7 @@ Widget _productCard(
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
-                    54, 12, 12, 12,
+                    30, 12, 12, 12,
                   ),
                   child: Row(
                     crossAxisAlignment:
@@ -1934,48 +2031,50 @@ Widget _productCard(
                         category,
                         width: 120,
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 20),
                       _dato(
                         'Precio',
                         price,
-                        width: 80,
+                        width: 100,
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 20),
                       SizedBox(
-                        width: 70,
+                        width: 90,
                         child: _stockDato(id),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 20),
                       _dato(
                         'Tipo',
                         tipo,
-                        width: 80,
+                        width: 90,
                       ),
                       const SizedBox(width: 16),
                       _canManageCatalog
                           ? _statusControl(id, active)
                           : const SizedBox(width: 174),
-                      const SizedBox(width: 12),
-                      const Text(
-                        'Ver detalles',
-                        style: TextStyle(
-                          color: _accent,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                      if (_canManageCatalog) ...[
+                        const SizedBox(width: 12),
+                        const Text(
+                          'Ver detalles',
+                          style: TextStyle(
+                            color: _accent,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      const Icon(
-                        Icons.chevron_right_rounded,
-                        color: _accent,
-                        size: 22,
-                      ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: _accent,
+                          size: 22,
+                        ),
+                      ],
                     ],
                   ),
                 ),
                 Positioned(
-                  left: 26,
-                  top: 24,
-                  bottom: 24,
+                  left: 12,
+                  top: 12,
+                  bottom: 12,
                   width: 4,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
@@ -2005,7 +2104,7 @@ Widget _productCard(
                         _productImageBox(imageUrl),
                         const SizedBox(width: 12),
                         Expanded(child: info),
-                        if (isMobile) ...[
+                        if (isMobile && _canManageCatalog) ...[
                           InkWell(
                             onTap: () => _openDetail(id),
                             borderRadius:
@@ -2029,11 +2128,12 @@ Widget _productCard(
                           ),
                           const SizedBox(width: 4),
                         ],
-                        const Icon(
-                          Icons.chevron_right_rounded,
-                          color: _accent,
-                          size: 22,
-                        ),
+                        if (_canManageCatalog)
+                          const Icon(
+                            Icons.chevron_right_rounded,
+                            color: _accent,
+                            size: 22,
+                          ),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -2292,6 +2392,11 @@ Widget _productCard(
                   }
                 }
                 counts['__none__'] = sinCategoria;
+                final lowStockIds = _lowStockProductIds();
+                final visibleLowStockIds = productsForBranch
+                    .where((doc) => lowStockIds.contains(doc.id))
+                    .map((doc) => doc.id)
+                    .toSet();
                 final products = all.where((doc) {
                   if (_showOnlySelectedBranchProducts &&
                   !_productBelongsToBranch(doc.id)) {
@@ -2308,27 +2413,20 @@ Widget _productCard(
                       return false;
                     }
                   }
-                  if (_filter == 'agotados') {
-                  final hasInventory = _inventoryRows.any((item) =>
-                      item['inventory_status'] == true &&
-                      _inventoryMatchesBranch(item) &&
-                      _inventoryProductId(item) == doc.id);
-                  if (!hasInventory || _stockForProduct(doc.id) > 10) {
+                  if (_filter == 'agotados' &&
+                      !visibleLowStockIds.contains(doc.id)) {
                     return false;
-                    }
+                  }
+                  if (_filter == 'promociones' && !_hasPromotion(data)) {
+                    return false;
                   }
                   if (_filter == 'activas' && !_isActive(data)) {
                     return false;
                   }
                   if (_filter == 'inactivas' && _isActive(data)) {
                     return false;
-                  }
+                  }                  
                   final idCat = _text(data['id_categories']);
-                  if (_branchFilter != null &&
-                      idCat.isNotEmpty &&
-                      _disabledCategories.contains(idCat)) {
-                    return false;
-                  }
                   if (!_hasAvailableSaleType(data)) {
                     return false;
                   }
@@ -2393,7 +2491,12 @@ Widget _productCard(
                             all.where(
                               (doc) => _productBelongsToBranch(doc.id),
                             ).toList(),
-                            _outOfStockCount(),
+                            visibleLowStockIds.length,
+                            _outOfStockBranchNames(visibleLowStockIds),
+                            productsForBranch.where((doc) =>
+                              _hasPromotion(doc.data()) &&
+                              _hasAvailableSaleType(doc.data())
+                            ).length,
                           ),
                           const SizedBox(height: 18),
                           if (pageProducts.isEmpty)
@@ -2439,7 +2542,7 @@ class _PressableProductCard extends StatefulWidget {
     required this.onTap,
     required this.child,
   });
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final Widget child;
   @override
   State<_PressableProductCard> createState() =>
@@ -2449,6 +2552,7 @@ class _PressableProductCardState
     extends State<_PressableProductCard> {
   bool _pressed = false;
   void _set(bool value) {
+    if (widget.onTap == null) return;
     if (_pressed != value) {
       setState(() => _pressed = value);
     }

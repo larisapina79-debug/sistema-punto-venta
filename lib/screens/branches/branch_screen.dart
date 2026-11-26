@@ -7,9 +7,11 @@ import '../../widgets/new.dart';
 import '../users/users_screen.dart';
 import 'branch_detail.dart';
 import 'branch_form_screen.dart';
-import 'branch_ticket.dart';
 import '../products/product_screen.dart';
 import '../../services/auth_service.dart';
+import '../../services/user_services.dart';
+
+
 
 const _red = Color(0xFFF4512A);
 const _borderGrey = Color(0xFFE0E0E0);
@@ -17,14 +19,11 @@ const _accent = Color.fromARGB(255, 99, 183, 196);
 const _blueStat = Color(0xFF1565C0);
 const _fieldBg = Color(0xFFF8F8F8);
 const _green = Color(0xFF1B7A2F);
-
 class _BranchStats {
   final int users;
   final int products;
-
   const _BranchStats(this.users, this.products);
 }
-
 class BranchesScreen extends StatefulWidget {
   const BranchesScreen({
   super.key,
@@ -32,11 +31,9 @@ class BranchesScreen extends StatefulWidget {
 });
 
 final List<String>? initialBranchIds;
-
   @override
   State<BranchesScreen> createState() => _BranchesScreenState();
 }
-
 class _BranchesScreenState extends State<BranchesScreen> {
   static const int _pageSize = 5;
   final BranchService _service = BranchService();
@@ -50,7 +47,6 @@ class _BranchesScreenState extends State<BranchesScreen> {
   @override
   void initState() {
     super.initState();
-
     _showOnlySelectedUserBranches =
         widget.initialBranchIds != null;
   }
@@ -88,23 +84,6 @@ class _BranchesScreenState extends State<BranchesScreen> {
       },
     );
   }
-
-  void _openUsers(String id, String nombre) {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      settings: RouteSettings(
-        arguments: {
-          'branchId': id,
-          'branchName': nombre,
-        },
-      ),
-      builder: (_) => UsersScreen(
-        initialBranchId: id,
-      ),
-    ),
-  );
-}
 
   void _openProducts(String id, String nombre) {
   Navigator.push(
@@ -144,23 +123,9 @@ class _BranchesScreenState extends State<BranchesScreen> {
       );
     }
   }
-
-  bool _refMatches(dynamic item, String id) {
-    if (item == null) return false;
-    if (item is DocumentReference) return item.id == id;
-    final s = item.toString();
-    return s == id || s.endsWith('/$id');
-  }
-  bool _assignedTo(dynamic assigned, String id) {
-    if (assigned is List) {
-      return assigned.any((item) => _refMatches(item, id));
-    }
-    return _refMatches(assigned, id);
-  }
     bool get _esAdministrador =>
       (Session.user?.roleUser ?? '').toString().trim().toLowerCase() ==
       'administrador';
-
   String _idDe(dynamic item) {
     if (item == null) return '';
     if (item is DocumentReference) return item.id;
@@ -173,7 +138,6 @@ class _BranchesScreenState extends State<BranchesScreen> {
   Set<String> get _idsAsignados {
     final ids = <String>{};
     final dynamic assigned = Session.user?.idBranches;
-
     if (assigned is Iterable) {
       for (final item in assigned) {
         final id = _idDe(item);
@@ -188,53 +152,35 @@ class _BranchesScreenState extends State<BranchesScreen> {
   }
   List<Map<String, dynamic>> _visibles(List<Map<String, dynamic>> todas) {
     if (_esAdministrador) return todas;
-
     final ids = _idsAsignados;
     return todas
         .where((b) => ids.contains((b['id'] ?? '').toString()))
         .toList();
   }
 
-  Future<_BranchStats> _loadStats(String id) {
-    return _statsCache.putIfAbsent(id, () async {
-      final db = FirebaseFirestore.instance;
-      int users = 0;
-      int products = 0;
-      try {
-        final snapshot = await db.collection('users').get();
-        users = snapshot.docs
-            .where(
-              (doc) => _assignedTo(
-                doc.data()['id_branches'],
-                id,
-              ),
-            )
-            .length;
-      } catch (e) {
-        debugPrint('Error contando usuarios de $id: $e');
-      }
-      try {
-        final snapshot = await db.collection('inventory').get();
-        const branchFields = [
-          'id_branch',
-          'id_branches',
-          'branch_id',
-          'branch',
-          'id_sucursal',
-        ];
-        products = snapshot.docs.where((doc) {
-          final data = doc.data();
-          for (final field in branchFields) {
-            if (_assignedTo(data[field], id)) return true;
-          }
-          return false;
-        }).length;
-      } catch (e) {
-        debugPrint('Error contando inventario de $id: $e');
-      }
-      return _BranchStats(users, products);
-    });
-  }
+ Future<void> _openUsers(String id, String nombre) async {
+  await Navigator.push(
+    context,
+    MaterialPageRoute(
+      settings: RouteSettings(
+        arguments: {
+          'branchId': id,
+          'branchName': nombre,
+        },
+      ),
+      builder: (_) => UsersScreen(
+        initialBranchId: id,
+      ),
+    ),
+  );
+
+  if (!mounted) return;
+
+  setState(() {
+    _statsCache.clear();
+  });
+}
+
 
   Widget _titulo(bool compact) {
     return Column(
@@ -550,7 +496,6 @@ class _BranchesScreenState extends State<BranchesScreen> {
     );
   }
 
-  
 Widget _branchLogo(String logo, String nombre) {
   const vacio = Center(
     child: Icon(
@@ -608,41 +553,6 @@ Widget _branchLogo(String logo, String nombre) {
               style: const TextStyle(fontSize: 12),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _printButton(Map<String, dynamic> branch) {
-    return SizedBox(
-      height: 56,
-      child: OutlinedButton.icon(
-        onPressed: () => BranchTicket.show(
-          context,
-          branch: branch,
-        ),
-        icon: const Icon(
-          Icons.print_rounded,
-          size: 20,
-          color: _accent,
-        ),
-        label: const Text(
-          'Imprimir ticket',
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 13,
-            color: Colors.black,
-          ),
-        ),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: Colors.black,
-          backgroundColor: _accent.withValues(alpha: 0.10),
-          side: BorderSide(
-            color: _accent.withValues(alpha: 0.35),
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
         ),
       ),
     );
@@ -706,7 +616,64 @@ Widget _branchLogo(String logo, String nombre) {
     );
   }
 
-
+Future<_BranchStats> _loadStats(String id) {
+  return _statsCache.putIfAbsent(id, () async {
+    final db = FirebaseFirestore.instance;
+    int users = 0;
+    int products = 0;
+    try {
+      final usuarios = await UsersService().getUsers().first;
+      users = usuarios.where(
+        (u) => u.branchIds.contains(id),
+      ).length;
+    } catch (e) {
+      debugPrint('Error contando usuarios de $id: $e');
+    }
+try {
+  final inventorySnap = await db.collection('inventory').get();
+  final productsSnap = await db.collection('products').get();
+  final validProductIds = productsSnap.docs
+      .map((doc) => doc.id)
+      .toSet();
+  final productIds = <String>{};
+  String refId(dynamic value) {
+    if (value is DocumentReference) return value.id;
+    if (value == null) return '';
+    final text = value.toString().trim();
+    if (text.isEmpty) return '';
+    return text.split('/').last;
+  }
+  for (final doc in inventorySnap.docs) {
+    final data = doc.data();
+    if (data['inventory_status'] != true) continue;
+    final branchId = refId(
+      data['id_branch'] ??
+      data['branch_id'] ??
+      data['id_branches'] ??
+      data['branches_id'] ??
+      data['branchId'] ??
+      data['idBranches'],
+    );
+    if (branchId != id) continue;
+    final productId = refId(
+      data['id_product'] ??
+      data['product_id'] ??
+      data['id_products'] ??
+      data['products_id'] ??
+      data['productId'] ??
+      data['idProducts'],
+    );
+    if (validProductIds.contains(productId)) {
+      productIds.add(productId);
+    }
+  }
+    products = productIds.length;
+  } catch (e) {
+    debugPrint('Error contando productos de $id: $e');
+  }
+  return _BranchStats(users, products);
+  });
+}
 
 Widget _branchCard(
   Map<String, dynamic> branch,
@@ -719,7 +686,6 @@ Widget _branchCard(
       (branch['branch_address'] ?? 'Sin dirección').toString();
   final logo = (branch['branch_logo'] ?? '').toString();
   final activo = branch['branch_status'] == true;
-
   return _PressableCard(
     onTap: () => _openDetail(id),
     child: ClipRRect(
@@ -731,7 +697,6 @@ Widget _branchCard(
           final users = stats == null ? '—' : '${stats.users}';
           final products =
               stats == null ? '—' : '${stats.products}';
-
           final info = Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -768,14 +733,11 @@ Widget _branchCard(
               ),
             ],
           );
-
           return LayoutBuilder(
             builder: (context, c) {
               final wide = c.maxWidth >= 1040;
               final mobile =
                   MediaQuery.sizeOf(context).width < 600;
-
-              // ESCRITORIO: SIN CAMBIOS
               if (wide) {
                 return Stack(
                   children: [
@@ -788,26 +750,32 @@ Widget _branchCard(
                             CrossAxisAlignment.center,
                         children: [
                           _branchLogo(logo, nombre),
-                          const SizedBox(width: 20),
-                          Expanded(child: info),
-                          const SizedBox(width: 14),
-                          _stat(
-                            users,
-                            'Usuarios',
-                            onTap: () =>
-                                _openUsers(id, nombre),
-                          ),
-                          const SizedBox(width: 10),
-                          _stat(
-                            products,
-                            'Productos',
-                            onTap: () =>
-                                _openProducts(id, nombre),
-                          ),
-                          const SizedBox(width: 12),
-                          _printButton(branch),
-                          const SizedBox(width: 8),
-                          _statusControl(branch, activo),
+                              const SizedBox(width: 20),
+                              Expanded(
+                                flex: 3,
+                                child: info,
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                flex: 2,
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                                  children: [
+                                    _stat(
+                                      users,
+                                      'Usuarios',
+                                      onTap: () => _openUsers(id, nombre),
+                                    ),
+                                    _stat(
+                                      products,
+                                      'Productos',
+                                      onTap: () => _openProducts(id, nombre),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              _statusControl(branch, activo),
                           const SizedBox(width: 12),
                           const Text(
                             'Ver detalles',
@@ -841,8 +809,6 @@ Widget _branchCard(
                   ],
                 );
               }
-
-              // MOVIL Y TABLET
               return Stack(
                 children: [
                   Padding(
@@ -859,10 +825,7 @@ Widget _branchCard(
                           children: [
                             _branchLogo(logo, nombre),
                             const SizedBox(width: 12),
-
                             Expanded(child: info),
-
-                            // SOLO MOVIL
                             if (mobile) ...[
                               InkWell(
                                 onTap: () =>
@@ -879,7 +842,6 @@ Widget _branchCard(
                               ),
                               const SizedBox(width: 4),
                             ],
-
                             const Icon(
                               Icons.chevron_right_rounded,
                               color: _accent,
@@ -887,9 +849,7 @@ Widget _branchCard(
                             ),
                           ],
                         ),
-
                         const SizedBox(height: 12),
-
                         Row(
                           children: [
                             Expanded(
@@ -911,13 +871,7 @@ Widget _branchCard(
                             ),
                           ],
                         ),
-
                         const SizedBox(height: 8),
-
-                        _printButton(branch),
-
-                        const SizedBox(height: 8),
-
                         Align(
                           alignment: Alignment.centerRight,
                           child: _statusControl(
@@ -928,7 +882,6 @@ Widget _branchCard(
                       ],
                     ),
                   ),
-
                   Positioned(
                     left: 12,
                     top: 12,
@@ -951,7 +904,6 @@ Widget _branchCard(
     ),
   );
 }
-
 
   Widget _pageButton(
     String label, {
@@ -1188,7 +1140,6 @@ class _PressableCard extends StatefulWidget {
   @override
   State<_PressableCard> createState() => _PressableCardState();
 }
-
 class _PressableCardState extends State<_PressableCard> {
   bool _pressed = false;
   void _set(bool value) {

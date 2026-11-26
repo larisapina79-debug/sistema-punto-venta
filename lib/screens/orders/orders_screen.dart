@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -96,12 +95,14 @@ class _OrdersScreenState extends State<OrdersScreen>
   DateTime? _deliveryRangeEnd;
   String _search = '';
   int _page = 0;
+  final ScrollController _scrollController = ScrollController();
+  String? _alertMessage;
+  bool _alertIsError = false;
+  Timer? _alertTimer;
   String get _role =>
       (Session.user?.roleUser ?? '').toString().trim().toLowerCase();
   bool get _isAdmin => _role == 'administrador';
-  bool get _isSupervisor => _role == 'supervisor';
   bool get _isEmployee => _role == 'empleado';
-  bool get _canManage => _isAdmin || _isSupervisor;
   Set<String> get _assignedBranchIds {
     final branches = Session.user?.idBranches ?? [];
     return branches
@@ -166,6 +167,8 @@ class _OrdersScreenState extends State<OrdersScreen>
 
   @override
   void dispose() {
+    _alertTimer?.cancel();
+    _scrollController.dispose();
     _deliveryAlertController.dispose();
     _branchSub?.cancel();
     _searchCtrl.dispose();
@@ -198,6 +201,12 @@ class _OrdersScreenState extends State<OrdersScreen>
     final dd = d.day.toString().padLeft(2, '0');
     final mm = d.month.toString().padLeft(2, '0');
     return '$dd/$mm/${d.year}';
+  }
+  String _fmtTime(DateTime d) {
+    final hour12 = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    final m = d.minute.toString().padLeft(2, '0');
+    final suffix = d.hour < 12 ? 'a.m.' : 'p.m.';
+    return '$hour12:$m $suffix';
   }
   String _clientName(Map<String, dynamic> data) {
     final name = _text(data['client_name']);
@@ -379,7 +388,7 @@ class _OrdersScreenState extends State<OrdersScreen>
                             selectedDate = _dayOnly(date);
                           });
                         },
-                      ),               
+                      ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 8, 20, 16),
                         child: Row(
@@ -714,8 +723,10 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
               : 0.0;
           final received = cash + transfer;
           final remaining = balance - received;
-          final canConfirm =
-              received > 0 && (received - balance).abs() < 0.01;
+          final change = received > balance ? received - balance : 0.0;
+          final canConfirm = received > 0 &&
+              received >= balance - 0.01 &&
+              change <= cash + 0.001;
           Widget paymentOption({
             required String title,
             required bool selected,
@@ -1079,6 +1090,14 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
                                 ? _green
                                 : _red,
                           ),
+                          if (change > 0.009) ...[
+                            const Divider(height: 12),
+                            _paymentSummaryRow(
+                              'Cambio a entregar',
+                              _money(change),
+                              valueColor: _blueStat,
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1142,13 +1161,15 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
                                 setDialogState(() {
                                   errorMessage = received < balance
                                       ? 'El pago no cubre el saldo pendiente.'
-                                      : 'El importe recibido supera el saldo pendiente.';
+                                      : 'El cambio solo puede darse del efectivo recibido.';
                                 });
                                 return;
                               }
                               final payments = <String, double>{};
-                              if (cashSelected) {
-                                payments['efectivo'] = cash;
+                              final cashApplied = cash - change; // efectivo real, ya sin el cambio
+                              if (cashSelected && cashApplied > 0.009) {
+                                payments['efectivo'] =
+                                    double.parse(cashApplied.toStringAsFixed(2));
                               }
                               if (transferSelected) {
                                 payments['transferencia'] = transfer;
@@ -1207,6 +1228,73 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
     return result;
   }
 
+  void _message(String message, {bool isError = false}) {
+    if (!mounted) return;
+    _alertTimer?.cancel();
+    setState(() {
+      _alertMessage = message;
+      _alertIsError = isError;
+    });
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
+    _alertTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted) return;
+      setState(() => _alertMessage = null);
+    });
+  }
+
+  Widget _messageBanner() {
+    final message = _alertMessage;
+    if (message == null) return const SizedBox.shrink();
+    final isError = _alertIsError;
+    final color =
+        isError ? const Color(0xFFD11A1A) : const Color(0xFF188038);
+    final background =
+        isError ? const Color(0xFFFDECEC) : const Color(0xFFE8F5E9);
+    final outline =
+        isError ? const Color(0xFFFFAAA5) : const Color(0xFFA5D6A7);
+    return Center(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 460),
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(17),
+          border: Border.all(color: outline, width: 1),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              isError
+                  ? Icons.error_outline_rounded
+                  : Icons.check_circle_outline_rounded,
+              color: color,
+              size: 24,
+            ),
+            const SizedBox(width: 16),
+            Flexible(
+              child: Text(
+                message,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _setStatus(
     String id,
     String value, {
@@ -1216,9 +1304,7 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
     final paymentUserId = (Session.user?.idUser ?? '').toString().trim();
     if (value == 'entregado' && paymentMethods != null &&
         paymentMethods.isNotEmpty && paymentUserId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No se identificó al usuario que recibe el pago.')),
-      );
+      _message('No se identificó al usuario que recibe el pago.', isError: true);
       return;
     }
     final catalog = paymentMethods == null || paymentMethods.isEmpty
@@ -1307,7 +1393,10 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
               'delivery_payment': 0,
             });
           }
+          final scheduled = _date(data['delivery_date']);
           updates['delivered_at'] = FieldValue.serverTimestamp();
+          updates['delivered_early'] = scheduled != null &&
+              _dayOnly(DateTime.now()).isBefore(_dayOnly(scheduled));
         } else if (currentStatus == 'entregado') {
           final deliveryPayment = _num(data['delivery_payment']);
           final savedPaid = _num(data['paid_amount']);
@@ -1319,6 +1408,7 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
             'balance_due': r2(deliveryPayment),
             'delivery_payment': 0,
             'delivered_at': FieldValue.delete(),
+            'delivered_early': FieldValue.delete(),
           });
         }
         if (_isEmployee) {
@@ -1327,12 +1417,7 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
         transaction.update(orderRef, updates);
       });
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Pedido actualizado a ${_statusLabel(value)}.'),
-          backgroundColor: _green,
-        ),
-      );
+      _message('Pedido actualizado a ${_statusLabel(value)}.');
     } catch (e) {
       debugPrint('Error al cambiar estado del pedido: $e');
       if (!mounted) return;
@@ -1349,13 +1434,11 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
       } else {
         message = 'No se pudo cambiar el estado del pedido.';
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+      _message(message, isError: true);
     }
   }
   void _printTicket(String id, Map<String, dynamic> data) {
-    OrderTicket.show(context, orderId: id, order: data);
+    OrderTicket.printNow(context, orderId: id, order: data);
   }
 
   Future<String?> _openMenuAt(
@@ -1876,109 +1959,124 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
     );
   }
 
-  Widget _dateField({required bool isFrom}) {
-    final date = isFrom ? _deliveryRangeStart : _deliveryRangeEnd;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Text(
-          isFrom ? 'Desde' : 'Hasta',
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: _textDark,
-          ),
+ 
+Widget _dateField({required bool isFrom}) {
+  final date = isFrom ? _deliveryRangeStart : _deliveryRangeEnd;
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.center,
+    children: [
+      Text(
+        isFrom ? 'Desde' : 'Hasta',
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: _textDark,
         ),
-        const SizedBox(height: 7),
-        InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () {
-            if (isFrom) {
-              _selectStartDate();
-            } else {
-              _selectEndDate();
-            }
-          },
-          child: Container(
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: _accent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: _accent, width: 1.5),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.calendar_today_outlined,
-                  size: 17,
-                  color: _accent,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    date == null ? 'Seleccionar' : _fmtDate(date),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.black,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _branchFilterField() {
-    var name = 'Sucursales';
-    if (_branchFilter != null) {
-      name = _branchName(_branchFilter!);
-    }
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _openBranchMenu,
+      ),
+      const SizedBox(height: 7),
+      InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {
+          if (isFrom) {
+            _selectStartDate();
+          } else {
+            _selectEndDate();
+          }
+        },
         child: Container(
-          key: _branchKey,
           height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: _accent.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: _accent, width: 1.5),
           ),
-          child: Row(
+          child: Stack(
+            alignment: Alignment.center,
             children: [
-              Expanded(
+              Center(
                 child: Text(
-                  name == '—' ? 'Sucursal' : name,
+                  date == null ? 'Seleccionar' : _fmtDate(date),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
                   style: const TextStyle(
+                    color: Colors.black,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
-                    color: Colors.black,
                   ),
                 ),
               ),
-              const Icon(
-                Icons.keyboard_arrow_down_rounded,
-                color: _accent,
-                size: 22,
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Icon(
+                  Icons.calendar_today_outlined,
+                  size: 17,
+                  color: _accent,
+                ),
               ),
             ],
           ),
         ),
       ),
-    );
+    ],
+  );
+}
+
+
+ 
+Widget _branchFilterField() {
+  var name = 'Sucursales';
+  if (_branchFilter != null) {
+    name = _branchName(_branchFilter!);
   }
+  return MouseRegion(
+    cursor: SystemMouseCursors.click,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _openBranchMenu,
+      child: Container(
+        key: _branchKey,
+        height: 48,
+        padding: const EdgeInsets.symmetric(horizontal: 11),
+        decoration: BoxDecoration(
+          color: _accent.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _accent, width: 1.5),
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text(
+                name == '—' ? 'Sucursal' : name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.black,
+                ),
+              ),
+            ),
+            const Align(
+              alignment: Alignment.centerRight,
+              child: Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: _accent,
+                size: 22,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 
   Widget _barraBusquedaYRegistro() {
     return Column(
@@ -2025,9 +2123,8 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
                               ],
                             ),
                           ),
-                          const SizedBox(width: 10),
                         ],
-                        Expanded(child: _nuevoButton()),
+                        if (_isEmployee) Expanded(child: _nuevoButton()),
                       ],
                     ),
                   ] else ...[
@@ -2050,14 +2147,16 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
                         ],
                       ),
                     ],
-                    const SizedBox(height: 12),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: SizedBox(
-                        width: 150,
-                        child: _nuevoButton(),
+                    if (_isEmployee) ...[
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: SizedBox(
+                          width: 150,
+                          child: _nuevoButton(),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ],
               );
@@ -2103,11 +2202,13 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
                     ),
                   ),
                 ],
-                const SizedBox(width: 12),
-                SizedBox(
-                  width: 120,
-                  child: _nuevoButton(),
-                ),
+                if (_isEmployee) ...[
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 120,
+                    child: _nuevoButton(),
+                  ),
+                ],
               ],
             );
           },
@@ -2369,9 +2470,30 @@ Widget _summaryCards(
     Map<String, dynamic> data,
   ) {
     final color = _statusColor(status);
-    final employeeLocked =
-        _isEmployee && data['employee_status_changed'] == true;
-    final canChange = _canManage || (_isEmployee && !employeeLocked);
+    if (!_isEmployee) {
+      return SizedBox(
+        width: 174,
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: SizedBox(
+            width: 150,
+            child: Text(
+              _statusLabel(status),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final employeeLocked = data['employee_status_changed'] == true;
+    final canChange = !employeeLocked;
     return SizedBox(
       width: 174,
       child: Align(
@@ -2508,7 +2630,15 @@ Widget _orderCard(
       status == 'pendiente' && !paidInFull
           ? balance
           : '';
-  final delivery = _fmtDate(data['delivery_date']);
+  final deliveredAt = _date(data['delivered_at']);
+  final isDelivered = status == 'entregado' && deliveredAt != null;
+  final delivery = isDelivered
+      ? _fmtDate(deliveredAt)
+      : _fmtDate(data['delivery_date']);
+  final deliveryTime = isDelivered ? _fmtTime(deliveredAt) : '';
+  final deliveryLabel = isDelivered
+      ? (data['delivered_early'] == true ? 'Entregado antes' : 'Entregado')
+      : 'Entrega';
   final balanceColor =
       _num(data['balance_due']) > 0 ? _red : _green;
   final paymentColor = showPaidLabel
@@ -2533,46 +2663,39 @@ Widget _orderCard(
                     48, 12, 12, 12,
                   ),
                   child: Row(
-                    crossAxisAlignment:
-                        CrossAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Expanded(child: info),
-                      const SizedBox(width: 16),
-                      _dato(
-                        'Entrega',
-                        delivery,
-                        width: 100,
+                      Expanded(flex: 4, child: info),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 3,
+                        child: _dato(deliveryLabel, delivery),
                       ),
-                      const SizedBox(width: 12),
-                      _dato(
-                        'Total',
-                        total,
-                        width: 80,
+                      Expanded(
+                        flex: 2,
+                        child: _dato('Total', total),
                       ),
-                      const SizedBox(width: 12),
-                      if (status != 'entregado') ...[
-                        _dato(
-                          'Anticipo',
-                          paid,
-                          width: 80,
+                      if (status != 'entregado')
+                        Expanded(
+                          flex: 2,
+                          child: _dato('Anticipo', paid),
+                        )
+                      else if (isDelivered)
+                        Expanded(
+                          flex: 2,
+                          child: _dato('Hora', deliveryTime),
                         ),
-                        const SizedBox(width: 12),
-                      ],
-                      _dato(
-                        paymentLabel,
-                        paymentValue,
-                        width: 112,
-                        color: paymentColor,
-                        highlight:
-                            showPaidLabel ||
-                            showCancelledLabel,
+                      Expanded(
+                        flex: 2,
+                        child: _dato(
+                          paymentLabel,
+                          paymentValue,
+                          color: paymentColor,
+                          highlight: showPaidLabel || showCancelledLabel,
+                        ),
                       ),
-                      const SizedBox(width: 16),
-                      _statusControl(
-                        id,
-                        status,
-                        data,
-                      ),
+                      const SizedBox(width: 8),
+                      _statusControl(id, status, data),
                       const SizedBox(width: 10),
                       _printButton(id, data),
                       const SizedBox(width: 12),
@@ -2581,8 +2704,7 @@ Widget _orderCard(
                         style: TextStyle(
                           color: _accent,
                           fontSize: 13,
-                          fontWeight:
-                              FontWeight.w600,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       const Icon(
@@ -2648,7 +2770,7 @@ Widget _orderCard(
                       children: [
                         Expanded(
                           child: _dato(
-                            'Entrega',
+                            deliveryLabel,
                             delivery,
                           ),
                         ),
@@ -2664,6 +2786,10 @@ Widget _orderCard(
                               'Anticipo',
                               paid,
                             ),
+                          )
+                        else if (isDelivered)
+                          Expanded(
+                            child: _dato('Hora', deliveryTime),
                           ),
                         Expanded(
                           child: _dato(
@@ -2946,6 +3072,7 @@ Widget _orderCard(
                   children: [
                     Expanded(
                       child: ListView(
+                        controller: _scrollController,
                         padding: EdgeInsets.fromLTRB(
                           isMobile ? 12 : 24,
                           20,
@@ -2953,6 +3080,7 @@ Widget _orderCard(
                           12,
                         ),
                         children: [
+                          _messageBanner(),
                           _titulo(isMobile),
                           const SizedBox(height: 22),
                           _barraBusquedaYRegistro(),
@@ -2990,7 +3118,6 @@ Widget _orderCard(
     );
   }
 }
-
 class _PressableOrderCard extends StatefulWidget {
   const _PressableOrderCard({
     required this.onTap,
@@ -3002,7 +3129,6 @@ class _PressableOrderCard extends StatefulWidget {
   State<_PressableOrderCard> createState() =>
       _PressableOrderCardState();
 }
-
 class _PressableOrderCardState extends State<_PressableOrderCard> {
   bool _pressed = false;
   void _set(bool value) {
