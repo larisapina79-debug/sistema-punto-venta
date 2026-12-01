@@ -1,6 +1,10 @@
 import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../../widgets/primary_button.dart';
+import '../../widgets/cancel.dart';
+import '../../widgets/searchable_dropdown.dart';
+
 const teal = Color(0xFF58B8C8);
 const dark = Color(0xFF26353D);
 const muted = Color(0xFF74818A);
@@ -19,10 +23,6 @@ class SalesComparisonScreen extends StatefulWidget {
 class _SalesComparisonScreenState
     extends State<SalesComparisonScreen> {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
-  final LayerLink _branchLink = LayerLink();
-  final GlobalKey _branchKey = GlobalKey();
-  OverlayEntry? _branchOverlay;
-  String _branchSearch = '';
   String _selectedBranch = '';
   String _period = 'Este mes';
   bool _rankByAmount = false;
@@ -32,11 +32,6 @@ class _SalesComparisonScreenState
   void initState() {
     super.initState();
     _setPeriod('Este mes');
-  }
-  @override
-  void dispose() {
-    _closeBranchMenu();
-    super.dispose();
   }
   DateTime _day(DateTime d) =>
       DateTime(d.year, d.month, d.day);
@@ -127,33 +122,21 @@ class _SalesComparisonScreenState
                   ),
                   const SizedBox(height: 12),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      OutlinedButton(
-                        onPressed: () =>
-                            Navigator.pop(dialogContext),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor:
-                              const Color(0xFFFF5722),
-                          side: const BorderSide(
-                            color: Color(0xFFFF5722),
-                          ),
+                      Expanded(
+                        child: CancelButton(
+                          onPressed: () => Navigator.pop(dialogContext),
                         ),
-                        child: const Text('Cancelar'),
                       ),
                       const SizedBox(width: 10),
-                      OutlinedButton(
-                        onPressed: () =>
-                            Navigator.pop(dialogContext, selected),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: dark,
-                          backgroundColor: fieldBg,
-                          side: const BorderSide(
-                            color: teal,
-                            width: 1.5,
-                          ),
+                      Expanded(
+                        child: PrimaryButton(
+                          text: 'Aceptar',
+                          height: 44,
+                          fontSize: 14,
+                          onPressed: () =>
+                              Navigator.pop(dialogContext, selected),
                         ),
-                        child: const Text('Aceptar'),
                       ),
                     ],
                   ),
@@ -176,270 +159,37 @@ class _SalesComparisonScreenState
       _period = 'Personalizado';
     });
   }
-  void _closeBranchMenu() {
-    _branchOverlay?.remove();
-    _branchOverlay?.dispose();
-    _branchOverlay = null;
-  }
-  void _openBranchMenu(Map<String, String> branches) {
-    if (_branchOverlay != null) {
-      _closeBranchMenu();
-      return;
-    }
-    _branchSearch = '';
-    final render = _branchKey.currentContext?.findRenderObject();
-    if (render is! RenderBox) return;
-    final double width = render.size.width;
-    _branchOverlay = OverlayEntry(
-      builder: (overlayContext) {
-        return StatefulBuilder(
-          builder: (context, updateMenu) {
-            final entries = branches.entries.where((entry) {
-              if (_branchSearch.isEmpty) return true;
-              return entry.value
-                  .toLowerCase()
-                  .contains(_branchSearch.toLowerCase());
-            }).toList()
-              ..sort((a, b) =>
-                  a.value.compareTo(b.value));
-            return Stack(
-              children: [
-                Positioned.fill(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onTap: _closeBranchMenu,
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-                CompositedTransformFollower(
-                  link: _branchLink,
-                  showWhenUnlinked: false,
-                  targetAnchor: Alignment.bottomLeft,
-                  followerAnchor: Alignment.topLeft,
-                  offset: const Offset(0, 6),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: Container(
-                      width: width,
-                      constraints: const BoxConstraints(
-                        maxHeight: 420,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius:
-                            BorderRadius.circular(16),
-                        border: Border.all(
-                          color: teal,
-                          width: 1.3,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: 0.08,
-                            ),
-                            blurRadius: 12,
-                            offset: const Offset(0, 5),
-                          ),
-                        ],
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TextField(
-                              onChanged: (value) {
-                                updateMenu(() {
-                                  _branchSearch = value;
-                                });
-                              },
-                              decoration: InputDecoration(
-                                hintText: 'Buscar sucursal...',
-                                hintStyle: const TextStyle(
-                                  fontSize: 13,
-                                ),
-                                prefixIcon: const Icon(
-                                  Icons.search,
-                                  color: teal,
-                                ),
-                                isDense: true,
-                                filled: true,
-                                fillColor: Colors.white,
-                                contentPadding:
-                                    const EdgeInsets.symmetric(
-                                  vertical: 14,
-                                  horizontal: 12,
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: const BorderSide(
-                                    color: Color(0xFFE0E0E0),
-                                    width: 1.5,
-                                  ),
-                                ),
-                                focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: const BorderSide(
-                                    color: teal,
-                                    width: 1.5,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Flexible(
-                              child: ListView(
-                                shrinkWrap: true,
-                                padding: EdgeInsets.zero,
-                                children: [
-                                  if (_branchSearch.isEmpty ||
-                                      'Todas'
-                                          .contains(
-                                        _branchSearch.toLowerCase(),
-                                      ))
-                                    _branchOption(
-                                      'Todas',
-                                      '',
-                                    ),
-                                  ...entries.map(
-                                    (entry) => _branchOption(
-                                      entry.value,
-                                      entry.key,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-    Overlay.of(context).insert(_branchOverlay!);
-  }
-Widget _branchOption(String name, String id) {
-  final selected = _selectedBranch == id;
-  return InkWell(
-    onTap: () {
-      _closeBranchMenu();
-      setState(() => _selectedBranch = id);
-    },
-    borderRadius: BorderRadius.circular(9),
-    child: SizedBox(
-      height: 60,
-      child: Row(
-        children: [
-          const SizedBox(width: 8),
-          Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: selected ? teal : Colors.white,
-              border: selected
-                  ? null
-                  : Border.all(
-                      color: const Color(0xFFDADADA),
-                      width: 2.5,
-                    ),
-            ),
-            child: selected
-                ? const Icon(
-                    Icons.check_rounded,
-                    color: Colors.white,
-                    size: 20,
-                  )
-                : null,
+ 
+ Widget _dateButton(
+  String label,
+  DateTime date,
+  bool isFrom,
+) {
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Center(
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 14,
+            color: dark,
+            fontWeight: FontWeight.w500,
           ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: dark,
-                fontSize: 16,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-        ],
+        ),
       ),
-    ),
+      const SizedBox(height: 7),
+      PrimaryButton(
+        text: _dateText(date),
+        icon: Icons.calendar_today_outlined,
+        iconSize: 18,
+        fontSize: 13,
+        height: 49,
+        onPressed: () => _selectDate(isFrom),
+      ),
+    ],
   );
 }
-  Widget _dateButton(
-    String label,
-    DateTime date,
-    bool isFrom,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Center(
-          child: Text(
-            label,
-            style: const TextStyle(
-              fontSize: 14,
-              color: dark,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
-        const SizedBox(height: 7),
-        SizedBox(
-          height: 49,
-          child: OutlinedButton(
-            onPressed: () => _selectDate(isFrom),
-            style: OutlinedButton.styleFrom(
-              backgroundColor: fieldBg,
-              foregroundColor: dark,
-              side: const BorderSide(
-                color: teal,
-                width: 1.4,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-              ),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.calendar_today_outlined,
-                  color: teal,
-                  size: 18,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    _dateText(date),
-                    maxLines: 1,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
   Widget _periodButtons() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -508,76 +258,49 @@ Widget _branchOption(String name, String id) {
       ],
     );
   }
-  Widget _branchButton(Map<String, String> branches) {
-    final selectedName = _selectedBranch.isEmpty
-        ? 'Sucursales'
-        : branches[_selectedBranch] ??
-            'Sucursales';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Center(
-          child: Text(
-            'Sucursal',
-            style: TextStyle(fontSize: 14, color: dark),
+ Widget _branchButton(Map<String, String> branches) {
+  final selectedName = _selectedBranch.isEmpty
+      ? 'Sucursales'
+      : branches[_selectedBranch] ?? 'Sucursales';
+
+  final options = branches.entries.toList()
+    ..sort((a, b) => a.value.compareTo(b.value));
+
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Center(
+        child: Text(
+          'Sucursal',
+          style: TextStyle(
+            fontSize: 14,
+            color: dark,
           ),
         ),
-        const SizedBox(height: 7),
-        CompositedTransformTarget(
-          link: _branchLink,
-          child: SizedBox(
-            key: _branchKey,
-            height: 49,
-            child: OutlinedButton(
-              onPressed: () => _openBranchMenu(branches),
-              style: OutlinedButton.styleFrom(
-                backgroundColor: fieldBg,
-                foregroundColor: dark,
-                side: const BorderSide(
-                  color: teal,
-                  width: 1.4,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                ),
-              ),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Text(
-                        selectedName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const Align(
-                    alignment: Alignment.centerRight,
-                    child: Icon(
-                      Icons.keyboard_arrow_down,
-                      size: 19,
-                      color: teal,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+      ),
+      const SizedBox(height: 7),
+      SearchableDropdown(
+        text: selectedName,
+        searchHint: 'Buscar sucursal...',
+        height: 49,
+        width: double.infinity,
+        multiple: false,
+        options: [
+          const MapEntry('', 'Todas'),
+          ...options,
+        ],
+        selectedValues: {_selectedBranch},
+        onChanged: (values) {
+          if (values.isEmpty) return;
+
+          setState(() {
+            _selectedBranch = values.first;
+          });
+        },
+      ),
+    ],
+  );
+}
   Widget _filters(
     Map<String, String> branches,
     bool mobile,
@@ -1095,10 +818,7 @@ Widget build(BuildContext context) {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: TextButton.icon(
-                        onPressed: () {
-                          _closeBranchMenu();
-                          Navigator.of(context).maybePop();
-                        },
+                       onPressed: () => Navigator.of(context).maybePop(),
                         style: TextButton.styleFrom(
                           foregroundColor: const Color(0xFF63B7C4),
                           padding: const EdgeInsets.symmetric(

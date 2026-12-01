@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import '../../services/auth_service.dart';
 import '../../services/user_services.dart';
 import '../../widgets/primary_button.dart';
+import '../../widgets/cancel.dart';
+import '../../widgets/searchable_dropdown.dart';
 
 const Color _green = Color(0xFF0F6B1F);
 const Color _borderGrey = Color(0xFFBDBDBD);
@@ -13,7 +15,6 @@ const Color _hintGrey = Color(0xFF9E9E9E);
 const Color _textDark = Color(0xFF212121);
 const Color _teal = Color(0xFF63B7C4);
 const Color _red = Color(0xFFF4512A);
-const Color _cancel = Color(0xFFFF5722);
 class CapitalizarPalabrasFormatter extends TextInputFormatter {
   const CapitalizarPalabrasFormatter();
   @override
@@ -31,14 +32,11 @@ class CapitalizarPalabrasFormatter extends TextInputFormatter {
     );
   }
 }
-
 class UserFormScreen extends StatefulWidget {
   const UserFormScreen({super.key});
   @override
   State<UserFormScreen> createState() => _UserFormScreenState();
 }
-
-
 class _UserFormScreenState extends State<UserFormScreen> {
   final _scrollController = ScrollController();
   final _nameCtrl = TextEditingController();
@@ -49,8 +47,6 @@ class _UserFormScreenState extends State<UserFormScreen> {
   final _phoneCtrl = TextEditingController();
   String? _role;
   Set<String> _branchIds = {};
-  bool _rolAbierto = false;
-  bool _sucursalAbierta = false;
   bool _loading = false;
   bool _verPassword = false;
   String? _errorMessage;
@@ -265,35 +261,19 @@ Future<bool> _confirmar() async {
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton(
+                    child: CancelButton(
                       onPressed: () =>
                           Navigator.of(dialogContext).pop(false),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: _cancel,
-                        side: const BorderSide(color: _cancel),
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      child: const Text('Cancelar'),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: OutlinedButton(
+                    child: PrimaryButton(
+                      text: 'Aceptar',
+                      height: 44,
+                      fontSize: 14,
                       onPressed: () =>
                           Navigator.of(dialogContext).pop(true),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: _textDark,
-                        backgroundColor: _teal.withValues(alpha: 0.12),
-                        side: const BorderSide(color: _teal),
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      child: const Text('Aceptar'),
                     ),
                   ),
                 ],
@@ -513,263 +493,148 @@ Future<bool> _confirmar() async {
     );
   }
 
-  Widget _selectorBase({
-    required String titulo,
-    required String? texto,
-    required String placeholder,
-    required bool abierto,
-    required VoidCallback onToggle,
-    required Widget lista,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          titulo,
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w500,
-            color: _textDark,
-          ),
-        ),
-        const SizedBox(height: 9),
-        InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: _loading ? null : onToggle,
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 18,
-              vertical: 16,
-            ),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              border: Border.all(
-                color: abierto ? _teal : _borderGrey,
-                width: abierto ? 1.6 : 1,
-              ),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    texto ?? placeholder,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: texto == null ? _hintGrey : _textDark,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-                Icon(
-                  abierto
-                      ? Icons.keyboard_arrow_up_rounded
-                      : Icons.keyboard_arrow_down_rounded,
-                  color: abierto ? _teal : _hintGrey,
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (abierto) ...[
-          const SizedBox(height: 6),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAFCFC),
-              border: Border.all(color: _borderGrey),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: lista,
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _opcion({
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-    bool multi = false,
-  }) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: selected ? _teal : const Color(0xFFE2E8E8),
-          width: selected ? 1.5 : 1,
+ Widget _rolField() {
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        'Rol',
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
+          color: _textDark,
         ),
       ),
-      child: ListTile(
-        dense: true,
-        minLeadingWidth: 0,
-        leading: multi
-            ? Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: selected ? _teal : Colors.white,
-                  border: selected
-                      ? null
-                      : Border.all(
-                          color: const Color(0xFFBDBDBD),
-                          width: 2.5,
-                        ),
-                ),
-                child: selected
-                    ? const Icon(
-                        Icons.check_rounded,
-                        size: 18,
-                        color: Colors.white,
-                      )
-                    : null,
-              )
-            : null,
-        title: Text(
-          label,
-          style: const TextStyle(color: _textDark),
-        ),
-        trailing: multi
-            ? null
-            : (selected
-                ? const Icon(Icons.check_circle_rounded, color: _teal)
-                : const Icon(Icons.chevron_right_rounded, color: _hintGrey)),
-        onTap: _loading ? null : onTap,
-      ),
-    );
-  }
-
-  Widget _rolField() {
-    return _selectorBase(
-      titulo: 'Rol',
-      texto: _role,
-      placeholder: 'Selecciona el rol',
-      abierto: _rolAbierto,
-      onToggle: () {
-        setState(() => _rolAbierto = !_rolAbierto);
-      },
-      lista: Column(
-        children: [
-          for (final r in _rolesDisponibles)
-            _opcion(
-              label: r,
-              selected: _role == r,
-              onTap: () {
-                setState(() {
-                  _role = r;
-                  _branchIds.clear();
-                  _sucursalAbierta = false;
-                  _rolAbierto = false;
-                });
-                _clearMessages();
-              },
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _sucursalField() {
-    if (_role == null || _role == 'Administrador') {
-      return const SizedBox.shrink();
-    }
-    if (!_esAdministrador && !_esSupervisor) {
-      return const SizedBox.shrink();
-    }
-    final idsPermitidos =
-        _esSupervisor ? _sucursalesAsignadas : <String>{};
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('branches')
-          .where('branch_status', isEqualTo: true)
-          .snapshots(),
-      builder: (context, snap) {
-        if (snap.hasError) {
-          debugPrint('Error branches: ${snap.error}');
-          return const Text(
-            'No se pudieron cargar las sucursales.',
-            style: TextStyle(color: _red),
-          );
-        }
-        if (snap.connectionState == ConnectionState.waiting) {
-          return const LinearProgressIndicator(color: _teal);
-        }
-        final docs = snap.data?.docs ?? [];
-        final sucursales = docs.where((doc) {
-          if (_esAdministrador) return true;
-          return idsPermitidos.contains(doc.id);
-        }).toList();
-        if (sucursales.isEmpty) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(
-              _esSupervisor
-                  ? 'No tienes sucursales activas asignadas.'
-                  : 'No hay sucursales registradas.',
-              style: const TextStyle(color: _hintGrey),
-            ),
-          );
-        }
-        final idsDisponibles = sucursales.map((d) => d.id).toSet();
-        if (_branchIds.any((id) => !idsDisponibles.contains(id))) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            setState(() {
-              _branchIds.removeWhere(
-                (id) => !idsDisponibles.contains(id),
-              );
-            });
+      const SizedBox(height: 9),
+      SearchableDropdown(
+        inline: true,
+        text: _role ?? 'Selecciona el rol',
+        searchHint: 'Buscar rol...',
+        height: 52,
+        width: double.infinity,
+        multiple: false,
+        enabled: !_loading,
+        showSearch: false,
+        options: _rolesDisponibles.map(
+          (rol) => MapEntry(rol, rol),
+        ).toList(),
+        selectedValues: {?_role},
+        onChanged: (values) {
+          if (values.isEmpty) return;
+          setState(() {
+            _role = values.first;
+            _branchIds.clear();
           });
-        }
-        return _selectorBase(
-          titulo: 'Sucursales',
-          texto: _branchIds.isEmpty
-              ? null
-              : '${_branchIds.length} sucursal(es) seleccionada(s)',
-          placeholder: _role == 'Empleado'
-              ? 'Selecciona una sucursal'
-              : 'Selecciona una o varias sucursales',
-          abierto: _sucursalAbierta,
-          onToggle: () {
-            setState(() {
-              _sucursalAbierta = !_sucursalAbierta;
-            });
-          },
-          lista: Column(
-            children: [
-              for (final doc in sucursales)
-                _opcion(
-                  label:
-                      '${(doc.data() as Map<String, dynamic>)['branch_name'] ?? doc.id}',
-                  selected: _branchIds.contains(doc.id),
-                  multi: _role == 'Supervisor',
-                  onTap: () {
-                    setState(() {
-                      if (_role == 'Empleado') {
-                        _branchIds = {doc.id};
-                        _sucursalAbierta = false;
-                      } else {
-                        final nuevo = {..._branchIds};
-                        if (!nuevo.add(doc.id)) {
-                          nuevo.remove(doc.id);
-                        }
-                        _branchIds = nuevo;
-                      }
-                    });
-                    _clearMessages();
-                  },
-                ),
-            ],
+          _clearMessages();
+        },
+      ),
+    ],
+  );
+}
+
+ Widget _sucursalField() {
+  if (_role == null || _role == 'Administrador') {
+    return const SizedBox.shrink();
+  }
+  if (!_esAdministrador && !_esSupervisor) {
+    return const SizedBox.shrink();
+  }
+  final idsPermitidos =
+      _esSupervisor ? _sucursalesAsignadas : <String>{};
+  return StreamBuilder<QuerySnapshot>(
+    stream: FirebaseFirestore.instance
+        .collection('branches')
+        .where('branch_status', isEqualTo: true)
+        .snapshots(),
+    builder: (context, snap) {
+      if (snap.hasError) {
+        debugPrint('Error branches: ${snap.error}');
+        return const Text(
+          'No se pudieron cargar las sucursales.',
+          style: TextStyle(color: _red),
+        );
+      }
+      if (snap.connectionState == ConnectionState.waiting) {
+        return const LinearProgressIndicator(color: _teal);
+      }
+      final docs = snap.data?.docs ?? [];
+      final sucursales = docs.where((doc) {
+        if (_esAdministrador) return true;
+        return idsPermitidos.contains(doc.id);
+      }).toList();
+      if (sucursales.isEmpty) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Text(
+            _esSupervisor
+                ? 'No tienes sucursales activas asignadas.'
+                : 'No hay sucursales registradas.',
+            style: const TextStyle(color: _hintGrey),
           ),
         );
-      },
-    );
-  }
+      }
+      final idsDisponibles =
+          sucursales.map((doc) => doc.id).toSet();
+      if (_branchIds.any(
+        (id) => !idsDisponibles.contains(id),
+      )) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() {
+            _branchIds.removeWhere(
+              (id) => !idsDisponibles.contains(id),
+            );
+          });
+        });
+      }
+      final options = sucursales.map((doc) {
+        final data = doc.data() as Map<String, dynamic>;
+        return MapEntry(
+          doc.id,
+          (data['branch_name'] ?? doc.id).toString(),
+        );
+      }).toList();
+      final selected =
+          _branchIds.intersection(idsDisponibles);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Sucursales',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+              color: _textDark,
+            ),
+          ),
+          const SizedBox(height: 9),
+          SearchableDropdown(
+            text: selected.isEmpty
+                ? (_role == 'Empleado'
+                    ? 'Selecciona una sucursal'
+                    : 'Selecciona una o varias sucursales')
+                : '${selected.length} sucursal(es) seleccionada(s)',
+            searchHint: 'Buscar sucursal...',
+            height: 52,
+            width: double.infinity,
+            multiple: _role == 'Supervisor',
+            enabled: !_loading,
+            options: options,
+            selectedValues: selected,
+            onChanged: (values) {
+              setState(() {
+                _branchIds = values.intersection(
+                  idsDisponibles,
+                );
+              });
+              _clearMessages();
+            },
+          ),
+        ],
+      );
+    },
+  );
+}
 
   Widget _botonVolver() {
     return Align(

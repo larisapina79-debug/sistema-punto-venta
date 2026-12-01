@@ -3,6 +3,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../services/auth_service.dart';
+import '../../widgets/primary_button.dart';
+import '../../widgets/cancel.dart';
 import '../../services/cash_closure_service.dart';
 const Color _kGreen = Color.fromARGB(255, 99, 183, 196);
 const Color _green = Color.fromARGB(255, 99, 183, 196);
@@ -12,7 +14,7 @@ const Color _grayText = Color(0xFF666666);
 const Color _fieldBorder = Color(0xFFE0E0E0);
 const Color _fieldBackground = Color(0xFFF8F8F8);
 const double _contentMaxWidth = 520;
-const Color _kCancel = Color(0xFFFF5722);
+
 class PrimeraLetraMayusculaFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
@@ -33,32 +35,7 @@ class PrimeraLetraMayusculaFormatter extends TextInputFormatter {
     return newValue.copyWith(text: nuevoTexto);
   }
 }
-ButtonStyle _tealButtonStyle({
-  double radius = 12,
-  EdgeInsetsGeometry? padding,
-  Color disabled = const Color(0xFFECF6F8),
-}) {
-  return ElevatedButton.styleFrom(
-    foregroundColor: Colors.black,
-    elevation: 0,
-    padding: padding,
-    splashFactory: NoSplash.splashFactory,
-    side: const BorderSide(color: _kGreen, width: 1.5),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(radius),
-    ),
-  ).copyWith(
-    backgroundColor: WidgetStateProperty.resolveWith((states) {
-      if (states.contains(WidgetState.disabled)) return disabled;
-      if (states.contains(WidgetState.pressed) ||
-          states.contains(WidgetState.hovered)) {
-        return const Color(0xFFD9E2E4);
-      }
-      return const Color(0xFFECF6F8);
-    }),
-    overlayColor: WidgetStateProperty.all(Colors.transparent),
-  );
-}
+
 class StartCashRegisterScreen extends StatefulWidget {
   const StartCashRegisterScreen({super.key});
   @override
@@ -329,17 +306,14 @@ class _StartCashRegisterScreenState
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text(
-              'Aceptar',
-              style: TextStyle(
-                color: _black,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
+        PrimaryButton(
+          text: 'Aceptar',
+          width: 140,
+          height: 44,
+          fontSize: 14,
+          onPressed: () => Navigator.pop(dialogContext),
+        ),
+      ],
       ),
     );
   }
@@ -397,85 +371,23 @@ class _StartCashRegisterScreenState
               ),
               const SizedBox(height: 24),
               Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () =>
-                          Navigator.pop(dialogContext, false),
-                      style: ButtonStyle(
-                        foregroundColor:
-                            const WidgetStatePropertyAll(_kCancel),
-                        overlayColor: const WidgetStatePropertyAll(
-                          Colors.transparent,
-                        ),
-                        backgroundColor:
-                            WidgetStateProperty.resolveWith((states) {
-                          if (states.contains(WidgetState.pressed) ||
-                              states.contains(WidgetState.hovered) ||
-                              states.contains(WidgetState.focused)) {
-                            return _kCancel.withValues(alpha: 0.12);
-                          }
-                          return Colors.white;
-                        }),
-                        side: WidgetStateProperty.resolveWith((states) {
-                          final pressed =
-                              states.contains(WidgetState.pressed);
-                          return BorderSide(
-                            color: pressed
-                                ? _kCancel.withValues(alpha: 0.25)
-                                : _kCancel,
-                            width: 1.2,
-                          );
-                        }),
-                        padding: const WidgetStatePropertyAll(
-                          EdgeInsets.symmetric(vertical: 13),
-                        ),
-                        shape: WidgetStatePropertyAll(
-                          RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                      child: const Text(
-                        'Cancelar',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
+                  children: [
+                    Expanded(
+                      child: CancelButton(
+                        onPressed: () => Navigator.pop(dialogContext, false),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () =>
-                          Navigator.pop(dialogContext, true),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.black,
-                        backgroundColor: _kGreen.withValues(alpha: 0.12),
-                        side: const BorderSide(
-                          color: _kGreen,
-                          width: 1.5,
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 13,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text(
-                        'Confirmar',
-                        style: TextStyle(
-                          color: Colors.black,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: PrimaryButton(
+                        text: 'Confirmar',
+                        height: 44,
+                        fontSize: 14,
+                        onPressed: () => Navigator.pop(dialogContext, true),
                       ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -1338,39 +1250,16 @@ class _StartCashRegisterScreenState
       ),
     );
   }
-  Widget _startButton() {
-    return SizedBox(
-      width: double.infinity,
-      height: 54,
-      child: ElevatedButton(
-        onPressed: _saving || _loadingBranch ? null : _onStart,
-        style: _tealButtonStyle(radius: 14),
-        child: _saving
-            ? const SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  color: _kGreen,
-                  strokeWidth: 2.5,
-                ),
-              )
-            : const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(width: 10),
-                  Text(
-                    'Iniciar caja',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.3,
-                    ),
-                  ),
-                ],
-              ),
-      ),
-    );
-  }
+ Widget _startButton() {
+  return PrimaryButton(
+    text: 'Iniciar caja',
+    height: 54,
+    width: double.infinity,
+    loading: _saving,
+    onPressed: _saving || _loadingBranch ? null : _onStart,
+  );
+}
+
 Widget _form() {
   return Center(
     child: ConstrainedBox(

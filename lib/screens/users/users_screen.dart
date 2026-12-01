@@ -4,11 +4,14 @@ import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/user_services.dart';
 import '../../widgets/app_header.dart';
-import '../../widgets/new.dart';
+import '../../widgets/primary_button.dart';
 import '../../widgets/search.dart';
+import '../../widgets/pagination.dart';
+import '../../widgets/searchable_dropdown.dart';
 import 'user_form_screen.dart';
 import 'user_detail_screen.dart' as detail;
 import '../branches/branch_screen.dart';
+
 const _red = Color(0xFFF4512A);
 const _borderGrey = Color(0xFFE0E0E0);
 const _accent = Color(0xFF63B7C4);
@@ -69,17 +72,14 @@ class UsersScreen extends StatefulWidget {
   State<UsersScreen> createState() => _UsersScreenState();
 }
 class _UsersScreenState extends State<UsersScreen> {
-  static const int _pageSize = 5;
+  static const int _pageSize = 25;
   final _service = UsersService();
   final _searchCtrl = TextEditingController();
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   String _search = '';
   int _page = 0;
   String? _filter;
-
   String? _branchFilter;
-  final GlobalKey _branchKey = GlobalKey();
-
   final Set<String> _updatingStatus = <String>{};
   bool get _puedeEditar {
     final rol = (Session.user?.roleUser ?? '').toLowerCase();
@@ -262,131 +262,39 @@ Widget _branchDropdown(Map<String, String> branches) {
   final nombre = _branchFilter == null
       ? 'Sucursales'
       : branches[_branchFilter] ?? 'Sucursal';
-  return LayoutBuilder(
-    builder: (context, constraints) {
-      final ancho = constraints.maxWidth;
-      return SizedBox(
-        height: 48,
-        child: PopupMenuButton<String>(
-          tooltip: '',
-          padding: EdgeInsets.zero,
-          offset: const Offset(0, 48),
-          constraints: BoxConstraints(
-            minWidth: ancho,
-            maxWidth: ancho,
-          ),
-          color: Colors.white,
-          elevation: 8,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: _accent, width: 1.5),
-          ),
-          onSelected: (value) {
-            setState(() {
-              _branchFilter = value == '__all__' ? null : value;
-              _page = 0;
-            });
-          },
-          itemBuilder: (context) {
-            return [
-              _branchOption('__all__', 'Todas'),
-              ...branches.entries.map(
-                (entry) => _branchOption(entry.key, entry.value),
-              ),
-            ];
-          },
-          child: Container(
-            key: _branchKey,
-            width: double.infinity,
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: _accent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: _accent, width: 1.5),
-            ),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Text(
-                    nombre,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.black,
-                    ),
-                  ),
-                ),
-                const Align(
-                  alignment: Alignment.centerRight,
-                  child: Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    color: _accent,
-                    size: 19,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
+  return SearchableDropdown(
+    text: nombre,
+    searchHint: 'Buscar sucursal...',
+    height: 48,
+    width: double.infinity,
+    multiple: false,
+    options: [
+      const MapEntry('__all__', 'Todas'),
+      ...branches.entries,
+    ],
+    selectedValues: {
+      _branchFilter ?? '__all__',
+    },
+    onChanged: (values) {
+      if (values.isEmpty) return;
+      setState(() {
+        final value = values.first;
+        _branchFilter = value == '__all__' ? null : value;
+        _page = 0;
+      });
     },
   );
 }
 
-
-PopupMenuItem<String> _branchOption(String id, String nombre) {
-  final selected = id == '__all__'
-      ? _branchFilter == null
-      : _branchFilter == id;
-  return PopupMenuItem<String>(
-    value: id,
-    child: Row(
-      children: [
-        Container(
-          width: 30,
-          height: 30,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: selected ? _accent : Colors.white,
-            border: selected
-                ? null
-                : Border.all(
-                    color: const Color(0xFFDADADA),
-                    width: 2.5,
-                  ),
-          ),
-          child: selected
-              ? const Icon(
-                  Icons.check_rounded,
-                  color: Colors.white,
-                  size: 20,
-                )
-              : null,
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            nombre,
-            style: const TextStyle(fontSize: 14),
-          ),
-        ),
-      ],
-    ),
+Widget _nuevoButton() {
+  return PrimaryButton(
+    text: 'Registrar',
+    height: 48,
+    fontSize: 14,
+    iconSize: 19,
+    onPressed: _openForm,
   );
 }
-  Widget _nuevoButton() {
-    return SizedBox(
-      height: 48,
-      child: NuevoButton(onPressed: _openForm),
-    );
-  }
     Widget _barraBusquedaYRegistro() {
       return _searchField();
   }
@@ -931,99 +839,7 @@ Widget _sucursalesUsuario(
       ),
     );
   }
-  Widget _pageButton(
-    String label, {
-    bool selected = false,
-    VoidCallback? onTap,
-  }) {
-    final isArrow = label == '‹' || label == '›';
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        width: 36,
-        height: 36,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? _accent.withValues(alpha: 0.12) : Colors.transparent,
-          border: Border.all(
-            color: selected
-                ? _accent
-                : isArrow
-                    ? _borderGrey
-                    : Colors.transparent,
-            width: 1.5,
-          ),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: isArrow
-            ? Icon(
-                label == '‹'
-                    ? Icons.chevron_left_rounded
-                    : Icons.chevron_right_rounded,
-                size: 23,
-                color: onTap == null ? Colors.black26 : Colors.black,
-              )
-            : Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-                  color: Colors.black,
-                ),
-              ),
-      ),
-    );
-  }
-  Widget _pagination(int total, int totalPages, int start, int end) {
-    final canPrev = _page > 0;
-    final canNext = _page < totalPages - 1;
-    const visible = 5;
-    final maxStart = totalPages > visible ? totalPages - visible : 0;
-    final first = (_page - 2).clamp(0, maxStart).toInt();
-    final last = (first + visible) < totalPages
-        ? first + visible
-        : totalPages;
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 12,
-      runSpacing: 12,
-      children: [
-        Text(
-          total == 0
-              ? 'Mostrando 0 usuarios'
-              : 'Mostrando ${start + 1} - $end de $total usuarios',
-          style: const TextStyle(
-            color: Color(0xFF8A8A8A),
-            fontSize: 13,
-          ),
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _pageButton(
-              '‹',
-              onTap: canPrev ? () => setState(() => _page--) : null,
-            ),
-            for (int i = first; i < last; i++) ...[
-              const SizedBox(width: 5),
-              _pageButton(
-                '${i + 1}',
-                selected: i == _page,
-                onTap: () => setState(() => _page = i),
-              ),
-            ],
-            const SizedBox(width: 5),
-            _pageButton(
-              '›',
-              onTap: canNext ? () => setState(() => _page++) : null,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
+
   Widget _emptyUsers() {
     return const Padding(
       padding: EdgeInsets.symmetric(vertical: 60),
@@ -1178,13 +994,16 @@ Widget _sucursalesUsuario(
                         isMobile ? 12 : 24,
                         14,
                       ),
-                      child: _pagination(
-                        total,
-                        totalPages,
-                        start,
-                        end,
-                      ),
-                    ),
+                      child: PaginationWidget(
+                        currentPage: _page,
+                        totalItems: total,
+                        itemsPerPage: _pageSize,
+                        itemLabel: 'usuarios',
+                        onPageChanged: (page) {
+                          setState(() => _page = page);
+                          },
+                        ),
+                     ),
                   ],
                 );
               },

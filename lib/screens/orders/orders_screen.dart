@@ -5,7 +5,10 @@ import 'package:flutter/services.dart';
 import '../../services/auth_service.dart';
 import '../../services/branch_service.dart';
 import '../../widgets/app_header.dart';
-import '../../widgets/new.dart';
+import '../../widgets/primary_button.dart';
+import '../../widgets/cancel.dart';
+import '../../widgets/pagination.dart';
+import '../../widgets/searchable_dropdown.dart';
 import 'package:puntoventa/screens/orders/order_detail_screen.dart';
 import 'order_form_screen.dart';
 import 'ticket_order_screen.dart';
@@ -32,7 +35,6 @@ String _groupThousands(String value) {
 }
 class _ThousandsInputFormatter extends TextInputFormatter {
   const _ThousandsInputFormatter();
-
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
@@ -68,7 +70,7 @@ class OrdersScreen extends StatefulWidget {
 }
 class _OrdersScreenState extends State<OrdersScreen>
     with SingleTickerProviderStateMixin {
-  static const int _pageSize = 5;
+  static const int _pageSize = 25;
   late final AnimationController _deliveryAlertController;
   bool _showOnlyCashClosureOrders = false;
   static const List<MapEntry<String, String>> _statusOptions = [
@@ -84,7 +86,6 @@ class _OrdersScreenState extends State<OrdersScreen>
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final BranchService _branchService = BranchService();
   final TextEditingController _searchCtrl = TextEditingController();
-  final GlobalKey _branchKey = GlobalKey();
   StreamSubscription<List<Map<String, dynamic>>>? _branchSub;
   List<Map<String, dynamic>> _branches = [];
   String? _branchFilter;
@@ -96,7 +97,7 @@ class _OrdersScreenState extends State<OrdersScreen>
   String _search = '';
   int _page = 0;
   final ScrollController _scrollController = ScrollController();
-  String? _alertMessage;
+ String? _alertMessage;
   bool _alertIsError = false;
   Timer? _alertTimer;
   String get _role =>
@@ -114,7 +115,15 @@ class _OrdersScreenState extends State<OrdersScreen>
     if (_isAdmin) return true;
     return _assignedBranchIds.contains(branchId);
   }
-
+  Query<Map<String, dynamic>> _ordersQuery() {
+    final query = _db.collection('orders');
+    if (_isAdmin) return query;
+    final branchIds = _assignedBranchIds.toList();
+    if (_isEmployee || branchIds.length == 1) {
+      return query.where('id_branches', isEqualTo: branchIds.first);
+    }
+    return query.where('id_branches', whereIn: branchIds);
+  }
   @override
   void initState() {
     super.initState();
@@ -123,12 +132,6 @@ class _OrdersScreenState extends State<OrdersScreen>
       duration: const Duration(milliseconds: 1100),
     )..repeat(reverse: true);
     _showOnlyCashClosureOrders = widget.cashClosureOrderIds != null;
-    final now = DateTime.now();
-    if (widget.cashClosureOrderIds == null) {
-      _dateFilter = 'mes';
-      _deliveryRangeStart = DateTime(now.year, now.month, 1);
-      _deliveryRangeEnd = DateTime(now.year, now.month + 1, 0);
-    }
     if (_isEmployee && _assignedBranchIds.isNotEmpty) {
       _branchFilter = _assignedBranchIds.first;
     }
@@ -164,14 +167,13 @@ class _OrdersScreenState extends State<OrdersScreen>
       onError: (e) => debugPrint('Error al cargar sucursales: $e'),
     );
   }
-
-  @override
+ @override
   void dispose() {
     _alertTimer?.cancel();
+    _searchCtrl.dispose();
     _scrollController.dispose();
     _deliveryAlertController.dispose();
     _branchSub?.cancel();
-    _searchCtrl.dispose();
     super.dispose();
   }
   String _text(dynamic value) => value?.toString().trim() ?? '';
@@ -245,12 +247,11 @@ class _OrdersScreenState extends State<OrdersScreen>
   }
   bool _orderMatchesBranch(Map<String, dynamic> data) {
     final branchId = _referenceId(data['id_branches']);
+    if (_isAdmin) return _branchFilter == null || branchId == _branchFilter;
     if (_isEmployee) {
-      return _assignedBranchIds.contains(branchId);
+      return _assignedBranchIds.isNotEmpty && branchId == _assignedBranchIds.first;
     }
-    if (!_isAdmin && !_assignedBranchIds.contains(branchId)) {
-      return false;
-    }
+    if (!_assignedBranchIds.contains(branchId)) return false;
     return _branchFilter == null || branchId == _branchFilter;
   }
   bool _hasBalance(Map<String, dynamic> data) =>
@@ -283,8 +284,8 @@ class _OrdersScreenState extends State<OrdersScreen>
       ...productNames,
     ].any((v) => v.toLowerCase().contains(_search));
   }
-
   bool _matchesDate(Map<String, dynamic> data) {
+    if (_dateFilter == null && _deliveryRangeStart == null && _deliveryRangeEnd == null) return true;
     final dt = _date(data['delivery_date']);
     if (dt == null) return false;
     final day = _dayOnly(dt);
@@ -313,7 +314,6 @@ class _OrdersScreenState extends State<OrdersScreen>
     }
     return true;
   }
-
   void _selectPeriod(String period) {
     final now = DateTime.now();
     final today = _dayOnly(now);
@@ -341,7 +341,6 @@ class _OrdersScreenState extends State<OrdersScreen>
       _page = 0;
     });
   }
-
   Future<DateTime?> _showCustomDatePicker({
     required DateTime? initialDate,
   }) async {
@@ -389,63 +388,24 @@ class _OrdersScreenState extends State<OrdersScreen>
                           });
                         },
                       ),
-                      Padding(
+                     Padding(
                         padding: const EdgeInsets.fromLTRB(16, 8, 20, 16),
                         child: Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            SizedBox(
-                              width: 130,
-                              height: 40,
-                              child: OutlinedButton(
-                                onPressed: () {
-                                  Navigator.of(dialogContext).pop();
-                                },
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: _red,
-                                  backgroundColor: Colors.white,
-                                  side: const BorderSide(
-                                    color: _red,
-                                    width: 1.6,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(15),
-                                  ),
-                                  padding: EdgeInsets.zero,
-                                  textStyle: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                child: const Text('Cancelar'),
+                            Expanded(
+                              child: CancelButton(
+                                onPressed: () =>
+                                    Navigator.of(dialogContext).pop(),
                               ),
                             ),
-                            const SizedBox(width: 15),
-                            SizedBox(
-                              width: 120,
-                              height: 40,
-                              child: ElevatedButton(
-                                onPressed: () {
-                                  Navigator.of(dialogContext).pop(selectedDate);
-                                },
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFFE7F4F7),
-                                  foregroundColor: Colors.black,
-                                  elevation: 0,
-                                  side: const BorderSide(
-                                    color: _accent,
-                                    width: 1.6,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(15),
-                                  ),
-                                  padding: EdgeInsets.zero,
-                                  textStyle: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                child: const Text('Aceptar'),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: PrimaryButton(
+                                text: 'Aceptar',
+                                height: 44,
+                                fontSize: 14,
+                                onPressed: () =>
+                                    Navigator.of(dialogContext).pop(selectedDate),
                               ),
                             ),
                           ],
@@ -461,7 +421,6 @@ class _OrdersScreenState extends State<OrdersScreen>
       },
     );
   }
-
   Future<void> _selectStartDate() async {
     final selected = await _showCustomDatePicker(
       initialDate: _deliveryRangeStart,
@@ -480,7 +439,6 @@ class _OrdersScreenState extends State<OrdersScreen>
       _page = 0;
     });
   }
-
   Future<void> _selectEndDate() async {
     final selected = await _showCustomDatePicker(
       initialDate: _deliveryRangeEnd ?? _deliveryRangeStart,
@@ -499,7 +457,6 @@ class _OrdersScreenState extends State<OrdersScreen>
       _page = 0;
     });
   }
-
   bool _isAttentionOrder(Map<String, dynamic> data) {
     if (_status(data) != 'pendiente') return false;
     final delivery = _date(data['delivery_date']);
@@ -524,7 +481,6 @@ class _OrdersScreenState extends State<OrdersScreen>
         return da.compareTo(db);
       });
   }
-
   Widget _upcomingOrdersAlert(
     List<QueryDocumentSnapshot<Map<String, dynamic>>> all,
   ) {
@@ -644,7 +600,6 @@ class _OrdersScreenState extends State<OrdersScreen>
       },
     );
   }
-
   Widget _paymentSummaryRow(
   String label,
   String value, {
@@ -676,112 +631,163 @@ class _OrdersScreenState extends State<OrdersScreen>
     ),
   );
 }
-
 Future<Map<String, double>?> _showDeliveryPaymentDialog(
   double balance,
+  String branchId,
 ) async {
-  final cashCtrl = TextEditingController(text: '0.00');
-  final transferCtrl = TextEditingController(text: '0.00');
-  final cashFocus = FocusNode();
-  final transferFocus = FocusNode();
-  void normalize(TextEditingController ctrl) {
-    final raw = double.tryParse(ctrl.text.trim().replaceAll(',', '')) ?? 0.0;
-    final amount = raw.isFinite && raw > 0 ? raw : 0.0;
-    final formatted = _groupThousands(amount.toStringAsFixed(2));
-    if (ctrl.text != formatted) {
-      ctrl.value = TextEditingValue(
+  List<Map<String, String>> paymentMethods;
+  try {
+    final branchSnapshot = await _db
+        .collection('branches')
+        .doc(branchId)
+        .get();
+    if (!branchSnapshot.exists) {
+      throw Exception('La sucursal no existe.');
+    }
+    final branchData =
+        branchSnapshot.data() ?? <String, dynamic>{};
+    final enabled = (
+      branchData['enabled_payment_methods'] as List? ?? []
+    ).map((value) => _referenceId(value)).toSet();
+    final disabled = (
+      branchData['disabled_payment_methods'] as List? ?? []
+    ).map((value) => _referenceId(value)).toSet();
+    final snapshot = await _db
+        .collection('payment_methods')
+        .get();
+    paymentMethods = snapshot.docs
+        .where((doc) {
+          final data = doc.data();
+          final globallyActive =
+              data['payment_methods_status'] != false;
+          return enabled.contains(doc.id) ||
+              (globallyActive &&
+                  !disabled.contains(doc.id));
+        })
+        .map((doc) => <String, String>{
+              'id': doc.id,
+              'name': _text(
+                doc.data()['payment_methods_name'],
+              ),
+            })
+        .where((method) => method['name']!.isNotEmpty)
+        .toList();
+    paymentMethods.sort(
+      (a, b) => a['name']!
+          .toLowerCase()
+          .compareTo(b['name']!.toLowerCase()),
+    );
+  } catch (e) {
+    if (mounted) {
+      _message(
+        'No se pudieron cargar las formas de pago.',
+        isError: true,
+      );
+    }
+    return null;
+  }
+  if (!mounted) return null;
+  if (paymentMethods.isEmpty) {
+    _message(
+      'No hay formas de pago activas.',
+      isError: true,
+    );
+    return null;
+  }
+  final controllers = <String, TextEditingController>{};
+  final focusNodes = <String, FocusNode>{};
+  final selectedMethods = <String>{};
+  String? errorMessage;
+  double parseAmount(String value) {
+    final number = double.tryParse(
+          value.replaceAll(',', '').trim(),
+        ) ??
+        0.0;
+    return number.isFinite && number > 0 ? number : 0.0;
+  }
+  double roundAmount(double value) {
+    return double.parse(value.toStringAsFixed(2));
+  }
+  void normalize(TextEditingController controller) {
+    final amount = parseAmount(controller.text);
+    final formatted = _groupThousands(
+      amount.toStringAsFixed(2),
+    );
+    if (controller.text != formatted) {
+      controller.value = TextEditingValue(
         text: formatted,
-        selection: TextSelection.collapsed(offset: formatted.length),
+        selection: TextSelection.collapsed(
+          offset: formatted.length,
+        ),
       );
     }
   }
-  cashFocus.addListener(() {
-    if (!cashFocus.hasFocus) normalize(cashCtrl);
-  });
-  transferFocus.addListener(() {
-    if (!transferFocus.hasFocus) normalize(transferCtrl);
-  });
-  bool cashSelected = true;
-  final searchCtrl = TextEditingController();
-  bool methodsOpen = true;
-  String methodQuery = '';
-  bool transferSelected = false;
-  String? errorMessage;
-  double parseAmount(String value) {
-    final number = double.tryParse(value.replaceAll(',', '').trim()) ?? 0.0;
-    return number.isFinite && number > 0 ? number : 0.0;
+  for (final method in paymentMethods) {
+    final id = method['id']!;
+    final controller = TextEditingController(text: '0.00');
+    final focusNode = FocusNode();
+    controllers[id] = controller;
+    focusNodes[id] = focusNode;
+    focusNode.addListener(() {
+      if (!focusNode.hasFocus) {
+        normalize(controller);
+      }
+    });
+    if (method['name']!.toLowerCase() == 'efectivo') {
+      selectedMethods.add(id);
+    }
   }
-  final result = await showDialog<Map<String, double>>(
+  final route = DialogRoute<Map<String, double>>(
     context: context,
     barrierDismissible: false,
     builder: (dialogContext) {
       return StatefulBuilder(
         builder: (context, setDialogState) {
-          final cash = cashSelected ? parseAmount(cashCtrl.text) : 0.0;
-          final transfer = transferSelected
-              ? parseAmount(transferCtrl.text)
+          final amounts = <String, double>{
+            for (final id in selectedMethods)
+              id: roundAmount(
+                parseAmount(controllers[id]!.text),
+              ),
+          };
+          final received = roundAmount(
+            amounts.values.fold<double>(
+              0.0,
+              (total, amount) => total + amount,
+            ),
+          );
+          final cash = roundAmount(
+            paymentMethods
+                .where(
+                  (method) =>
+                      method['name']!.toLowerCase() == 'efectivo',
+                )
+                .fold<double>(
+                  0.0,
+                  (total, method) =>
+                      total + (amounts[method['id']] ?? 0.0),
+                ),
+          );
+          final remaining = roundAmount(balance - received);
+          final change = received > balance
+              ? roundAmount(received - balance)
               : 0.0;
-          final received = cash + transfer;
-          final remaining = balance - received;
-          final change = received > balance ? received - balance : 0.0;
           final canConfirm = received > 0 &&
-              received >= balance - 0.01 &&
+              remaining <= 0 &&
               change <= cash + 0.001;
-          Widget paymentOption({
-            required String title,
-            required bool selected,
-            required VoidCallback onTap,
-          }) {
-            return ListTile(
-              minLeadingWidth: 0,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 4,
-              ),
-              leading: Container(
-                width: 27,
-                height: 27,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: selected ? _accent : Colors.transparent,
-                  border: selected
-                      ? null
-                      : Border.all(
-                          color: const Color(0xFFBDBDBD),
-                          width: 2.7,
-                        ),
-                ),
-                child: selected
-                    ? const Icon(
-                        Icons.check_rounded,
-                        size: 20,
-                        color: Colors.white,
-                      )
-                    : null,
-              ),
-              title: Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 15,
-                  color: _textDark,
-                ),
-              ),
-              onTap: onTap,
-            );
-          }
-
           Widget amountField({
-            required String label,
             required TextEditingController controller,
             required FocusNode focusNode,
           }) {
             void adjust(double delta) {
               final next = (parseAmount(controller.text) + delta)
                   .clamp(0.0, double.infinity);
+              final formatted = _groupThousands(
+                next.toStringAsFixed(2),
+              );
               controller.value = TextEditingValue(
-                text: _groupThousands(next.toStringAsFixed(2)),
+                text: formatted,
                 selection: TextSelection.collapsed(
-                  offset: _groupThousands(next.toStringAsFixed(2)).length,
+                  offset: formatted.length,
                 ),
               );
               setDialogState(() => errorMessage = null);
@@ -792,13 +798,24 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              inputFormatters: const [_ThousandsInputFormatter()],
+              inputFormatters: const [
+                _ThousandsInputFormatter(),
+              ],
+              onTap: () {
+                controller.selection = TextSelection(
+                  baseOffset: 0,
+                  extentOffset: controller.text.length,
+                );
+              },
               onChanged: (_) {
                 setDialogState(() => errorMessage = null);
               },
-              onSubmitted: (_) => normalize(controller),
+              onSubmitted: (_) {
+                normalize(controller);
+                setDialogState(() {});
+              },
               decoration: InputDecoration(
-                labelText: label,
+                labelText: 'Cantidad recibida',
                 prefixText: r'$ ',
                 filled: true,
                 fillColor: const Color(0xFFF5F5F5),
@@ -814,8 +831,11 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
                       child: const SizedBox(
                         height: 27,
                         width: 44,
-                        child: Icon(Icons.keyboard_arrow_up_rounded,
-                            color: _accent, size: 22),
+                        child: Icon(
+                          Icons.keyboard_arrow_up_rounded,
+                          color: _accent,
+                          size: 22,
+                        ),
                       ),
                     ),
                     InkWell(
@@ -823,8 +843,11 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
                       child: const SizedBox(
                         height: 27,
                         width: 44,
-                        child: Icon(Icons.keyboard_arrow_down_rounded,
-                            color: _accent, size: 22),
+                        child: Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          color: _accent,
+                          size: 22,
+                        ),
                       ),
                     ),
                   ],
@@ -834,11 +857,16 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(13),
-                  borderSide: const BorderSide(color: _borderGrey),
+                  borderSide: const BorderSide(
+                    color: _borderGrey,
+                  ),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(13),
-                  borderSide: const BorderSide(color: _accent, width: 1.5),
+                  borderSide: const BorderSide(
+                    color: _accent,
+                    width: 1.5,
+                  ),
                 ),
               ),
             );
@@ -874,188 +902,90 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
                           ),
                         ),
                         IconButton(
-                          onPressed: () {
-                            Navigator.pop(dialogContext);
-                          },
+                          onPressed: () => Navigator.pop(dialogContext),
                           icon: const Icon(Icons.close),
                         ),
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFAFCFC),
-                        border: Border.all(
-                          color: const Color(0xFFBDBDBD),
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        children: [
-                          ListTile(
-                            title: const Text(
-                              'Seleccionar forma de pago',
-                              style: TextStyle(
-                                color: _textDark,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
-                              ),
-                            ),
-                            subtitle: Text(
-                              '${(cashSelected ? 1 : 0) + (transferSelected ? 1 : 0)} forma(s) agregada(s)',
-                              style: const TextStyle(
-                                color: _accent,
-                                fontSize: 13,
-                              ),
-                            ),
-                            trailing: Icon(
-                              methodsOpen
-                                  ? Icons.keyboard_arrow_up_rounded
-                                  : Icons.keyboard_arrow_down_rounded,
-                              color: _accent,
-                            ),
-                            onTap: () {
-                              setDialogState(() {
-                                methodsOpen = !methodsOpen;
-                              });
-                            },
-                          ),
-                          if (methodsOpen) ...[
-                            Padding(
-                              padding:
-                                  const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                              child: TextField(
-                                controller: searchCtrl,
-                                onChanged: (value) {
-                                  setDialogState(() {
-                                    methodQuery = value.trim().toLowerCase();
-                                  });
-                                },
-                                decoration: InputDecoration(
-                                  hintText: 'Buscar forma de pago...',
-                                  prefixIcon: const Icon(
-                                    Icons.search,
-                                    color: _accent,
-                                  ),
-                                  filled: true,
-                                  fillColor: Colors.white,
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(
-                                      color: Color(0xFFBDBDBD),
-                                    ),
-                                  ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(
-                                      color: _accent,
-                                      width: 1.5,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if ('efectivo'.contains(methodQuery))
-                              paymentOption(
-                                title: 'Efectivo',
-                                selected: cashSelected,
-                                onTap: () {
-                                  setDialogState(() {
-                                    cashSelected = !cashSelected;
-                                    errorMessage = null;
-                                  });
-                                },
-                              ),
-                            if ('transferencia'.contains(methodQuery))
-                              paymentOption(
-                                title: 'Transferencia',
-                                selected: transferSelected,
-                                onTap: () {
-                                  setDialogState(() {
-                                    transferSelected = !transferSelected;
-                                    errorMessage = null;
-                                  });
-                                },
-                              ),
-                            const SizedBox(height: 8),
-                          ],
-                        ],
-                      ),
+                    SearchableDropdown(
+                      text: selectedMethods.isEmpty
+                          ? 'Seleccionar forma de pago'
+                          : '${selectedMethods.length} forma(s) agregada(s)',
+                      searchHint: 'Buscar forma de pago...',
+                      height: 52,
+                      width: double.infinity,
+                      multiple: true,
+                      options: paymentMethods.map((method) {
+                        return MapEntry(
+                          method['id']!,
+                          method['name']!,
+                        );
+                      }).toList(),
+                      selectedValues: selectedMethods.toSet(),
+                      onChanged: (values) {
+                        setDialogState(() {
+                          for (final id
+                              in selectedMethods.difference(values)) {
+                            controllers[id]!.text = '0.00';
+                          }
+                          selectedMethods
+                            ..clear()
+                            ..addAll(values);
+                          errorMessage = null;
+                        });
+                      },
                     ),
                     const SizedBox(height: 20),
-                    const Text(
-                      'Importes por forma de pago',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: _textDark,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    if (cashSelected) ...[
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFAFBFB),
-                          border: Border.all(
-                            color: _borderGrey,
-                          ),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Efectivo',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: _textDark,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            amountField(
-                              label: 'Cantidad recibida',
-                              controller: cashCtrl,
-                              focusNode: cashFocus,
-                            ),
-                          ],
+                    if (selectedMethods.isNotEmpty) ...[
+                      const Text(
+                        'Importes por forma de pago',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: _textDark,
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 10),
                     ],
-                    if (transferSelected)
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFAFBFB),
-                          border: Border.all(
-                            color: _borderGrey,
+                    ...paymentMethods
+                        .where(
+                          (method) =>
+                              selectedMethods.contains(method['id']),
+                        )
+                        .map((method) {
+                      final id = method['id']!;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFAFBFB),
+                            border: Border.all(color: _borderGrey),
+                            borderRadius: BorderRadius.circular(14),
                           ),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Transferencia',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: _textDark,
+                          child: Column(
+                            crossAxisAlignment:
+                                CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                method['name']!,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: _textDark,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 12),
-                            amountField(
-                              label: 'Cantidad recibida',
-                              controller: transferCtrl,
-                              focusNode: transferFocus,
-                            ),
-                          ],
+                              const SizedBox(height: 12),
+                              amountField(
+                                controller: controllers[id]!,
+                                focusNode: focusNodes[id]!,
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    const SizedBox(height: 16),
+                      );
+                    }),
+                    const SizedBox(height: 4),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -1063,9 +993,7 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
                       ),
                       decoration: BoxDecoration(
                         color: const Color(0xFFFAFBFB),
-                        border: Border.all(
-                          color: _borderGrey,
-                        ),
+                        border: Border.all(color: _borderGrey),
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: Column(
@@ -1083,12 +1011,9 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
                           const Divider(height: 12),
                           _paymentSummaryRow(
                             'Faltante por entregar',
-                            _money(
-                              remaining > 0 ? remaining : 0,
-                            ),
-                            valueColor: remaining.abs() < 0.01
-                                ? _green
-                                : _red,
+                            _money(remaining > 0 ? remaining : 0),
+                            valueColor:
+                                remaining <= 0 ? _green : _red,
                           ),
                           if (change > 0.009) ...[
                             const Divider(height: 12),
@@ -1116,41 +1041,28 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
                     Row(
                       children: [
                         Expanded(
-                          child: SizedBox(
-                            height: 50,
-                            child: OutlinedButton(
-                            onPressed: () {
-                              Navigator.pop(dialogContext);
-                            },
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: _red,
-                              backgroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              side: const BorderSide(color: _red, width: 1.6),
-                              padding: EdgeInsets.zero,
-                              textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                            ),
-                            child: const Text('Cancelar', textAlign: TextAlign.center),
-                            ),
+                          child: CancelButton(
+                            onPressed: () =>
+                                Navigator.pop(dialogContext),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: SizedBox(
-                            height: 50,
-                            child: ElevatedButton(
+                          child: PrimaryButton(
+                            text: 'Confirmar entrega',
+                            height: 44,
+                            fontSize: 13,
                             onPressed: () {
-                              if (!cashSelected && !transferSelected) {
+                              if (selectedMethods.isEmpty) {
                                 setDialogState(() {
                                   errorMessage =
                                       'Selecciona al menos una forma de pago.';
                                 });
                                 return;
                               }
-                              if ((cashSelected && cash <= 0) ||
-                                  (transferSelected && transfer <= 0)) {
+                              if (amounts.values.any(
+                                (amount) => amount <= 0,
+                              )) {
                                 setDialogState(() {
                                   errorMessage =
                                       'Ingresa un importe válido en cada forma seleccionada.';
@@ -1159,42 +1071,46 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
                               }
                               if (!canConfirm) {
                                 setDialogState(() {
-                                  errorMessage = received < balance
+                                  errorMessage = remaining > 0
                                       ? 'El pago no cubre el saldo pendiente.'
                                       : 'El cambio solo puede darse del efectivo recibido.';
                                 });
                                 return;
                               }
                               final payments = <String, double>{};
-                              final cashApplied = cash - change; // efectivo real, ya sin el cambio
-                              if (cashSelected && cashApplied > 0.009) {
-                                payments['efectivo'] =
-                                    double.parse(cashApplied.toStringAsFixed(2));
-                              }
-                              if (transferSelected) {
-                                payments['transferencia'] = transfer;
+                              double pendingChange = change;
+                              for (final method in paymentMethods) {
+                                final id = method['id']!;
+                                if (!selectedMethods.contains(id)) {
+                                  continue;
+                                }
+                                final name = method['name']!
+                                    .trim()
+                                    .toLowerCase();
+                                double amount = amounts[id] ?? 0.0;
+                                if (name == 'efectivo' &&
+                                    pendingChange > 0) {
+                                  final deduction = pendingChange
+                                      .clamp(0.0, amount)
+                                      .toDouble();
+                                  amount = roundAmount(
+                                    amount - deduction,
+                                  );
+                                  pendingChange = roundAmount(
+                                    pendingChange - deduction,
+                                  );
+                                }
+                                if (amount > 0.009) {
+                                  payments[name] = roundAmount(
+                                    (payments[name] ?? 0.0) + amount,
+                                  );
+                                }
                               }
                               Navigator.pop(
                                 dialogContext,
                                 payments,
                               );
                             },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFE7F4F7),
-                              foregroundColor: Colors.black,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                                side: const BorderSide(color: _accent, width: 1.6),
-                              ),
-                              padding: EdgeInsets.zero,
-                              textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                            ),
-                            child: const FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text('Confirmar entrega', textAlign: TextAlign.center),
-                            ),
-                            ),
                           ),
                         ),
                       ],
@@ -1206,16 +1122,24 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
           );
         },
       );
-    },
+     },
   );
-  cashFocus.dispose();
-  transferFocus.dispose();
-  cashCtrl.dispose();
-  transferCtrl.dispose();
-  searchCtrl.dispose();
+try {
+  final result = await Navigator.of(
+    context,
+    rootNavigator: true,
+  ).push(route);
+  await route.completed;
   return result;
+} finally {
+  for (final focusNode in focusNodes.values) {
+    focusNode.dispose();
+  }
+  for (final controller in controllers.values) {
+    controller.dispose();
+  }
 }
-
+}
   Future<Map<String, Map<String, String>>> _loadPaymentCatalog() async {
     final snapshot = await _db.collection('payment_methods').get();
     final result = <String, Map<String, String>>{};
@@ -1227,7 +1151,6 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
     }
     return result;
   }
-
   void _message(String message, {bool isError = false}) {
     if (!mounted) return;
     _alertTimer?.cancel();
@@ -1247,7 +1170,6 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
       setState(() => _alertMessage = null);
     });
   }
-
   Widget _messageBanner() {
     final message = _alertMessage;
     if (message == null) return const SizedBox.shrink();
@@ -1294,7 +1216,6 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
       ),
     );
   }
-
   Future<void> _setStatus(
     String id,
     String value, {
@@ -1393,6 +1314,7 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
               'delivery_payment': 0,
             });
           }
+          updates['payment_status'] = 'pagado';
           final scheduled = _date(data['delivery_date']);
           updates['delivered_at'] = FieldValue.serverTimestamp();
           updates['delivered_early'] = scheduled != null &&
@@ -1404,6 +1326,7 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
               ? r2((total - deliveryPayment).clamp(0.0, total))
               : savedPaid;
           updates.addAll({
+            'payment_status': paidBefore >= total ? 'pagado' : 'pendiente',
             'paid_amount': paidBefore,
             'balance_due': r2(deliveryPayment),
             'delivery_payment': 0,
@@ -1440,7 +1363,6 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
   void _printTicket(String id, Map<String, dynamic> data) {
     OrderTicket.printNow(context, orderId: id, order: data);
   }
-
   Future<String?> _openMenuAt(
     BuildContext? anchor, {
     required List<MapEntry<String, String>> options,
@@ -1514,266 +1436,32 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
       }).toList(),
     );
   }
-
- 
-  Future<void> _openBranchMenu() async {
-  if (_isEmployee) return;
-  final anchorContext = _branchKey.currentContext;
-  if (anchorContext == null) return;
-  final buttonBox = anchorContext.findRenderObject() as RenderBox?;
-  if (buttonBox == null || !buttonBox.hasSize) return;
-  final buttonPosition = buttonBox.localToGlobal(Offset.zero);
-  final buttonWidth = buttonBox.size.width;
-  final buttonHeight = buttonBox.size.height;
-  final searchController = TextEditingController();
-  String query = '';
-  final selected = await showGeneralDialog<String>(
+void _openForm() {
+  showDialog<void>(
     context: context,
-    barrierDismissible: true,
-    barrierLabel: 'Cerrar sucursales',
-    barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 100),
-    pageBuilder: (dialogContext, animation, secondaryAnimation) {
-      return StatefulBuilder(
-        builder: (dialogContext, setMenuState) {
-          final screen = MediaQuery.sizeOf(dialogContext);
-          final keyboard = MediaQuery.viewInsetsOf(dialogContext).bottom;
-          final menuWidth = buttonWidth;
-          final left = buttonPosition.dx;
-          final below = buttonPosition.dy + buttonHeight + 6;
-          final availableBelow = screen.height - keyboard - below - 8;
-          final availableAbove = buttonPosition.dy - 8;
-          final openAbove =
-              availableBelow < 160 && availableAbove > availableBelow;
-          final maxHeight = (openAbove
-                  ? availableAbove
-                  : availableBelow)
-              .clamp(0.0, 350.0)
-              .toDouble();
-          final options = <MapEntry<String, String>>[
-            const MapEntry('', 'Todas'),
-            ..._branches.map((branch) {
-              final name = _text(branch['branch_name']);
-              return MapEntry(
-                _text(branch['id']),
-                name.isEmpty ? 'Sucursal sin nombre' : name,
-              );
-            }),
-          ];
-          final filtered = options.where((option) {
-            return option.value.toLowerCase().contains(query);
-          }).toList();
-          Widget option(MapEntry<String, String> item) {
-            final isSelected =
-                (_branchFilter ?? '') == item.key;
-            return InkWell(
-              onTap: () {
-                Navigator.of(dialogContext).pop(item.key);
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 29,
-                      height: 29,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: isSelected
-                            ? _accent
-                            : Colors.white,
-                        border: isSelected
-                            ? null
-                            : Border.all(
-                                color: const Color(0xFFDADADA),
-                                width: 2.5,
-                              ),
-                      ),
-                      child: isSelected
-                          ? const Icon(
-                              Icons.check_rounded,
-                              color: Colors.white,
-                              size: 20,
-                            )
-                          : null,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        item.value,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: _textDark,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-          final menu = Material(
-            color: Colors.white,
-            elevation: 8,
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              constraints: BoxConstraints(
-                maxHeight: maxHeight,
-              ),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: _accent,
-                  width: 1.5,
-                ),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: TextField(
-                      controller: searchController,
-                      cursorColor: _accent,
-                      onChanged: (value) {
-                        setMenuState(() {
-                          query = value.trim().toLowerCase();
-                        });
-                      },
-                      style: const TextStyle(
-                        color: _textDark,
-                        fontSize: 14,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: 'Buscar sucursal...',
-                        hintStyle: const TextStyle(
-                          color: _hint,
-                          fontSize: 13,
-                        ),
-                        prefixIcon: const Icon(
-                          Icons.search_rounded,
-                          color: _accent,
-                          size: 21,
-                        ),
-                        filled: true,
-                        fillColor: Colors.white,
-                        isDense: true,
-                        contentPadding:
-                            const EdgeInsets.symmetric(
-                          vertical: 12,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius:
-                              BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: _borderGrey,
-                            width: 1.2,
-                          ),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius:
-                              BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: _accent,
-                            width: 1.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Flexible(
-                    child: ListView(
-                      shrinkWrap: true,
-                      padding: const EdgeInsets.only(bottom: 8),
-                      children: [
-                        ...filtered.map(option),
-                        if (filtered.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.all(16),
-                            child: Text(
-                              'Sin resultados',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: _muted,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-          return Stack(
-            children: [
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    Navigator.of(dialogContext).pop();
-                  },
-                ),
-              ),
-              Positioned(
-                left: left,
-                top: openAbove
-                    ? buttonPosition.dy - maxHeight - 6
-                    : below,
-                width: menuWidth,
-                child: menu,
-              ),
-            ],
-          );
-        },
+    barrierColor: Colors.black54,
+    builder: (ctx) {
+      final size = MediaQuery.of(ctx).size;
+      return Dialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 24,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          width: size.width > 948 ? 900 : size.width - 32,
+          height: size.height * 0.88,
+          child: OrderFormScreen(),
+        ),
       );
     },
   );
-  searchController.dispose();
-  if (selected == null || !mounted) return;
-  final branch = selected.isEmpty ? null : selected;
-  if (branch != null && !_canAccessBranch(branch)) return;
-  setState(() {
-    _branchFilter = branch;
-    _page = 0;
-  });
 }
-
-  void _openForm() {
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black54,
-      builder: (ctx) {
-        final size = MediaQuery.of(ctx).size;
-        return Dialog(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 24,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: SizedBox(
-            width: size.width > 948 ? 900 : size.width - 32,
-            height: size.height * 0.88,
-            child: OrderFormScreen(),
-          ),
-        );
-      },
-    );
-  }
-
   void _openDetail(String id, Map<String, dynamic> data) {
     showDialog<void>(
       context: context,
@@ -1800,7 +1488,6 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
       },
     );
   }
-
   Widget _titulo(bool compact) {
     return Column(
       children: [
@@ -1825,7 +1512,6 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
       ],
     );
   }
-
   Widget _searchField() {
     return SizedBox(
       height: 48,
@@ -1887,15 +1573,16 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
       ),
     );
   }
-
-    Widget _nuevoButton() {
-    if (!_isEmployee) return const SizedBox.shrink();
-    return SizedBox(
-      height: 48,
-      child: NuevoButton(onPressed: _openForm),
-    );
-  }
-
+  Widget _nuevoButton() {
+  if (!_isEmployee) return const SizedBox.shrink();
+  return PrimaryButton(
+    text: 'Registrar',
+    height: 48,
+    fontSize: 14,
+    iconSize: 19,
+    onPressed: _openForm,
+  );
+}
   Widget _periodSelector() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -1958,8 +1645,6 @@ Future<Map<String, double>?> _showDeliveryPaymentDialog(
       ],
     );
   }
-
- 
 Widget _dateField({required bool isFrom}) {
   final date = isFrom ? _deliveryRangeStart : _deliveryRangeEnd;
   return Column(
@@ -2023,61 +1708,40 @@ Widget _dateField({required bool isFrom}) {
     ],
   );
 }
-
-
- 
 Widget _branchFilterField() {
-  var name = 'Sucursales';
-  if (_branchFilter != null) {
-    name = _branchName(_branchFilter!);
-  }
-  return MouseRegion(
-    cursor: SystemMouseCursors.click,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _openBranchMenu,
-      child: Container(
-        key: _branchKey,
-        height: 48,
-        padding: const EdgeInsets.symmetric(horizontal: 11),
-        decoration: BoxDecoration(
-          color: _accent.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: _accent, width: 1.5),
-        ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text(
-                name == '—' ? 'Sucursal' : name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.black,
-                ),
-              ),
-            ),
-            const Align(
-              alignment: Alignment.centerRight,
-              child: Icon(
-                Icons.keyboard_arrow_down_rounded,
-                color: _accent,
-                size: 22,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
+  final name = _branchFilter == null
+      ? 'Sucursales'
+      : _branchName(_branchFilter!);
+  return SearchableDropdown(
+    text: name == '—' ? 'Sucursal' : name,
+    searchHint: 'Buscar sucursal...',
+    height: 48,
+    width: double.infinity,
+    multiple: false,
+    enabled: !_isEmployee,
+    options: [
+      const MapEntry('', 'Todas'),
+      ..._branches.map((branch) {
+        final name = _text(branch['branch_name']);
+        return MapEntry(
+          _text(branch['id']),
+          name.isEmpty ? 'Sucursal sin nombre' : name,
+        );
+      }),
+    ],
+    selectedValues: {_branchFilter ?? ''},
+    onChanged: (values) {
+      if (values.isEmpty || !mounted || _isEmployee) return;
+      final value = values.first;
+      final branch = value.isEmpty ? null : value;
+      if (branch != null && !_canAccessBranch(branch)) return;
+      setState(() {
+        _branchFilter = branch;
+        _page = 0;
+      });
+    },
   );
 }
-
-
   Widget _barraBusquedaYRegistro() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2216,7 +1880,6 @@ Widget _branchFilterField() {
       ],
     );
   }
-
   Widget _summaryCard({
     required String filtro,
     required Color color,
@@ -2297,8 +1960,6 @@ Widget _branchFilterField() {
       ),
     );
   }
-
- 
 Widget _summaryCards(
   List<QueryDocumentSnapshot<Map<String, dynamic>>> all,
 ) {
@@ -2379,7 +2040,6 @@ Widget _summaryCards(
     },
   );
 }
-
   Widget _orderInfo(Map<String, dynamic> data) {
     final clientName = _clientName(data);
     final observation = _text(data['observations_order']);
@@ -2422,7 +2082,6 @@ Widget _summaryCards(
       ),
     );
   }
-
   Widget _dato(
     String label,
     String value, {
@@ -2463,7 +2122,6 @@ Widget _summaryCards(
         ? content
         : SizedBox(width: width, child: content);
   }
-
   Widget _statusControl(
     String id,
     String status,
@@ -2521,8 +2179,10 @@ Widget _summaryCards(
                       if (selected == 'entregado') {
                         final pending = _pendingAmount(data);
                         if (pending > 0.009) {
-                          paymentMethods =
-                              await _showDeliveryPaymentDialog(pending);
+                         paymentMethods = await _showDeliveryPaymentDialog(
+                            pending,
+                            _referenceId(data['id_branches']),
+                          );
                           if (paymentMethods == null || !mounted) {
                             return;
                           }
@@ -2582,7 +2242,6 @@ Widget _summaryCards(
       ),
     );
   }
-
   Widget _printButton(String id, Map<String, dynamic> data) {
     return InkWell(
       borderRadius: BorderRadius.circular(12),
@@ -2606,7 +2265,6 @@ Widget _summaryCards(
       ),
     );
   }
-
 Widget _orderCard(
   QueryDocumentSnapshot<Map<String, dynamic>> doc,
 ) {
@@ -2840,110 +2498,6 @@ Widget _orderCard(
     ),
   );
 }
-
-  Widget _pageButton(
-    String label, {
-    bool selected = false,
-    VoidCallback? onTap,
-  }) {
-    final isArrow = label == '‹' || label == '›';
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        width: 36,
-        height: 36,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected
-              ? _accent.withValues(alpha: 0.12)
-              : Colors.transparent,
-          border: Border.all(
-            color: selected
-                ? _accent
-                : isArrow
-                    ? _borderGrey
-                    : Colors.transparent,
-            width: 1.5,
-          ),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: isArrow
-            ? Icon(
-                label == '‹'
-                    ? Icons.chevron_left_rounded
-                    : Icons.chevron_right_rounded,
-                size: 23,
-                color: onTap == null ? Colors.black26 : Colors.black,
-              )
-            : Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight:
-                      selected ? FontWeight.bold : FontWeight.w500,
-                  color: Colors.black,
-                ),
-              ),
-      ),
-    );
-  }
-
-  Widget _pagination(
-    int total,
-    int totalPages,
-    int start,
-    int end,
-  ) {
-    final canPrev = _page > 0;
-    final canNext = _page < totalPages - 1;
-    const visible = 5;
-    final maxStart =
-        totalPages > visible ? totalPages - visible : 0;
-    final first = (_page - 2).clamp(0, maxStart).toInt();
-    final last =
-        (first + visible) < totalPages ? first + visible : totalPages;
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 12,
-      runSpacing: 12,
-      children: [
-        Text(
-          total == 0
-              ? 'Mostrando 0 pedidos'
-              : 'Mostrando ${start + 1} - $end de $total pedidos',
-          style: const TextStyle(
-            color: Color(0xFF8A8A8A),
-            fontSize: 13,
-          ),
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _pageButton(
-              '‹',
-              onTap: canPrev ? () => setState(() => _page--) : null,
-            ),
-            for (int i = first; i < last; i++) ...[
-              const SizedBox(width: 5),
-              _pageButton(
-                '${i + 1}',
-                selected: i == _page,
-                onTap: () => setState(() => _page = i),
-              ),
-            ],
-            const SizedBox(width: 5),
-            _pageButton(
-              '›',
-              onTap: canNext ? () => setState(() => _page++) : null,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
   Widget _emptyOrders() {
     return const Padding(
       padding: EdgeInsets.symmetric(vertical: 60),
@@ -2980,7 +2534,6 @@ Widget _orderCard(
       ),
     );
   }
-
   @override
   Widget build(BuildContext context) {
     final isMobile = MediaQuery.of(context).size.width < 600;
@@ -2993,8 +2546,13 @@ Widget _orderCard(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1100),
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: _db.collection('orders').snapshots(),
+              stream: !_isAdmin && _assignedBranchIds.isEmpty
+                  ? null
+                  : _ordersQuery().snapshots(),
               builder: (context, snapshot) {
+                if (!_isAdmin && _assignedBranchIds.isEmpty) {
+                  return const Center(child: Text('No tienes sucursales asignadas.'));
+                }
                 if (snapshot.hasError) {
                   return Center(
                     child: Padding(
@@ -3101,11 +2659,14 @@ Widget _orderCard(
                         isMobile ? 12 : 24,
                         14,
                       ),
-                      child: _pagination(
-                        total,
-                        totalPages,
-                        start,
-                        end,
+                      child: PaginationWidget(
+                        currentPage: _page,
+                        totalItems: total,
+                        itemsPerPage: _pageSize,
+                        itemLabel: 'pedidos',
+                        onPageChanged: (page) {
+                          setState(() => _page = page);
+                        },
                       ),
                     ),
                   ],

@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import '../../services/auth_service.dart';
 import '../../services/order_service.dart';
 import '../../widgets/primary_button.dart';
+import '../../widgets/cancel.dart';
+import '../../widgets/searchable_dropdown.dart';
 import 'ticket_order_screen.dart';
 
 const Color _ordGreen = Color(0xFF0F6B1F);
@@ -16,32 +18,6 @@ const Color _ordHint = Color(0xFF9E9E9E);
 const Color _ordMuted = Color(0xFF757575);
 const Color _ordFill = Color(0xFFF7F8F9);
 
-final ButtonStyle _ordCancelStyle = OutlinedButton.styleFrom(
-  foregroundColor: _ordRed,
-  backgroundColor: Colors.white,
-  side: const BorderSide(color: _ordRed, width: 1.5),
-  minimumSize: const Size(0, 48),
-  shape: RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(12),
-  ),
-  textStyle: const TextStyle(
-    fontSize: 15,
-    fontWeight: FontWeight.w600,
-  ),
-);
-final ButtonStyle _ordAcceptStyle = OutlinedButton.styleFrom(
-  foregroundColor: Colors.black,
-  backgroundColor: _ordTeal.withValues(alpha: 0.12),
-  side: const BorderSide(color: _ordTeal, width: 1.5),
-  minimumSize: const Size(0, 48),
-  shape: RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(12),
-  ),
-  textStyle: const TextStyle(
-    fontSize: 15,
-    fontWeight: FontWeight.w600,
-  ),
-);
 String _ordFmtDate(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/'
     '${d.month.toString().padLeft(2, '0')}/'
@@ -80,7 +56,6 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
   final TextEditingController phoneCtrl = TextEditingController();
   final TextEditingController obsCtrl = TextEditingController();
   final List<Map<String, dynamic>> advancePayments = [];
-  final TextEditingController productSearchCtrl = TextEditingController();
   final TextEditingController customNameCtrl = TextEditingController();
   final TextEditingController customDescriptionCtrl =
       TextEditingController();
@@ -93,18 +68,11 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
   List<Map<String, dynamic>> branches = [];
   List<Map<String, dynamic>> productOptions = [];
   List<Map<String, dynamic>> paymentMethods = [];
-  bool loadingPaymentMethods = true;
-  bool paymentMethodsOpen = false;
-  String paymentMethodQuery = '';
-  final TextEditingController paymentMethodSearchCtrl =
-      TextEditingController();
   String? selectedBranchId;
-  String? openSaleTypeKey;
   String? expandedOrderItemKey;
   DateTime? deliveryDate;
   TimeOfDay? deliveryTime;
-  bool branchOpen = false;
-  bool productsOpen = false;
+  bool loadingPaymentMethods = true;
   bool loadingOptions = true;
   bool loadingProducts = false;
   bool showCustomProductForm = false;
@@ -125,12 +93,11 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
   bool get isManager => role == 'administrador' || role == 'supervisor';
   bool get canEditPrices => isManager;
 
-  @override
+ @override
   void initState() {
-    super.initState();
-    loadOrderOptions();
-    loadPaymentMethods();
-  }
+  super.initState();
+  loadOrderOptions();
+}
 
   @override
   void dispose() {
@@ -141,8 +108,6 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
     for (final payment in advancePayments) {
       (payment['controller'] as TextEditingController).dispose();
     }
-    productSearchCtrl.dispose();
-    paymentMethodSearchCtrl.dispose();
     customNameCtrl.dispose();
     customDescriptionCtrl.dispose();
     scrollController.dispose();
@@ -231,7 +196,7 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
           (acumulado, item) => acumulado + itemSubtotal(keyOf(item)),
         ),
       );
-  double get paidAmount => OrderService.round2(
+  double get receivedAmount => OrderService.round2(
         advancePayments.fold<double>(
           0.0,
           (acumulado, payment) =>
@@ -241,6 +206,12 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
               ),
         ),
       );
+
+  double get paidAmount => receivedAmount.clamp(0.0, totalOrder).toDouble();
+  double get changeAmount => OrderService.round2(
+      (receivedAmount - totalOrder).clamp(0.0, double.infinity).toDouble());
+  bool isCashPayment(Map<String, dynamic> payment) =>
+      (paymentMethodName(payment['id'] as String?) ?? '').trim().toLowerCase() == 'efectivo';
 
   void addAdvancePayment(String id) {
     if (locked) return;
@@ -254,8 +225,6 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
         'id': id,
         'controller': TextEditingController(text: '0.00'),
       });
-      paymentMethodQuery = '';
-      paymentMethodSearchCtrl.clear();
     });
     clearMessages();
   }
@@ -336,7 +305,6 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
       priceCtrls[key]?.text = fmtNum(
         OrderService.toDouble(selectedType['price']),
       );
-      openSaleTypeKey = null;
       errorMessage = null;
       successMessage = null;
     });
@@ -666,29 +634,27 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
                                   color: _ordRed, fontSize: 13)),
                         ],
                         const SizedBox(height: 22),
-                        Row(children: [
-                          Expanded(
-                              child: OutlinedButton(
-                            style: _ordCancelStyle,
-                            onPressed: saving
-                                ? null
-                                : () => Navigator.pop(dialogContext),
-                            child: const Text('Cancelar'),
-                          )),
-                          const SizedBox(width: 12),
-                          Expanded(
-                              child: OutlinedButton(
-                            style: _ordAcceptStyle,
-                            onPressed: saving ? null : confirm,
-                            child: saving
-                                ? const SizedBox(
-                                    height: 20,
-                                    width: 20,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2, color: _ordTeal))
-                                : const Text('Guardar'),
-                          )),
-                        ]),
+                       Row(
+                          children: [
+                            Expanded(
+                              child: CancelButton(
+                                onPressed: saving
+                                    ? null
+                                    : () => Navigator.pop(dialogContext),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: PrimaryButton(
+                                text: 'Guardar',
+                                height: 44,
+                                fontSize: 14,
+                                loading: saving,
+                                onPressed: saving ? null : confirm,
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -709,20 +675,23 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
     }
   }
 
-  void addCustomOrderProduct() {
-    if (locked) return;
-    setState(() {
-      showCustomProductForm = !showCustomProductForm;
-      if (!showCustomProductForm) {
-        customNameCtrl.clear();
-        customDescriptionCtrl.clear();
-        customSaleTypes.clear();
-      }
-      productsOpen = false;
-      productSearchCtrl.clear();
-    });
-    clearMessages();
-  }
+ void addCustomOrderProduct() {
+  if (locked) return;
+  setState(() {
+    showCustomProductForm = !showCustomProductForm;
+  });
+  clearMessages();
+}
+void cancelCustomOrderProduct() {
+  if (locked) return;
+  setState(() {
+    showCustomProductForm = false;
+    customNameCtrl.clear();
+    customDescriptionCtrl.clear();
+    customSaleTypes.clear();
+  });
+  clearMessages();
+}
 
   Future<void> addCustomSaleType() async {
     if (locked) return;
@@ -859,13 +828,13 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
                 ),
               ),
               IconButton(
-                tooltip: 'Cerrar',
-                onPressed: locked ? null : addCustomOrderProduct,
-                icon: const Icon(
-                  Icons.close_rounded,
-                  color: _ordTeal,
-                ),
+              tooltip: '',
+              onPressed: locked ? null : addCustomOrderProduct,
+              icon: const Icon(
+                Icons.keyboard_arrow_up_rounded,
+                color: _ordTeal,
               ),
+            ),
             ],
           ),
           const SizedBox(height: 18),
@@ -923,10 +892,12 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
                   ),
                 ),
               ),
-              OutlinedButton(
+             PrimaryButton(
+                text: 'Agregar',
+                width: 110,
+                height: 44,
+                fontSize: 14,
                 onPressed: locked ? null : addCustomSaleType,
-                style: _ordAcceptStyle,
-                child: const Text('Agregar'),
               ),
             ],
           ),
@@ -988,7 +959,7 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Quitar forma de venta',
+                          tooltip: '',
                           onPressed: locked
                               ? null
                               : () => removeCustomSaleType(index),
@@ -1104,29 +1075,28 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
               );
             }),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  style: _ordCancelStyle,
-                  onPressed: locked ? null : addCustomOrderProduct,
-                  child: const Text('Cancelar'),
-                ),
+         Row(
+          children: [
+            Expanded(
+              child: CancelButton(
+                onPressed: locked ? null : cancelCustomOrderProduct,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton(
-                  style: _ordAcceptStyle,
-                  onPressed: locked ? null : saveCustomOrderProduct,
-                  child: const Text('Agregar'),
-                ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: PrimaryButton(
+                text: 'Agregar',
+                height: 44,
+                fontSize: 14,
+                onPressed: locked ? null : saveCustomOrderProduct,
               ),
-            ],
-          ),
+            ),
+          ],
+        ),
         ],
-      ),
+     )
     );
-  }
+    }
 
   void showError(String message) {
     if (!mounted) return;
@@ -1225,13 +1195,53 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
       ),
     );
   }
-
   Future<void> loadPaymentMethods() async {
+    final branchId = selectedBranchId;
+    if (branchId == null || branchId.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        paymentMethods = [];
+        loadingPaymentMethods = false;
+      });
+      return;
+    }
+    setState(() {
+      loadingPaymentMethods = true;
+      paymentMethods = [];
+    });
     try {
-      final collection =
-          FirebaseFirestore.instance.collection('payment_methods');
-      final snapshot = await collection.get();
+      final db = FirebaseFirestore.instance;
+      final branchSnapshot = await db
+          .collection('branches')
+          .doc(branchId)
+          .get();
+      if (!branchSnapshot.exists) {
+        throw StateError('La sucursal no existe.');
+      }
+      final branchData =
+          branchSnapshot.data() ?? <String, dynamic>{};
+      String referenceId(dynamic value) {
+        if (value is DocumentReference) return value.id;
+        return value.toString().trim();
+      }
+      final enabled = (
+        branchData['enabled_payment_methods'] as List? ?? []
+      ).map(referenceId).toSet();
+      final disabled = (
+        branchData['disabled_payment_methods'] as List? ?? []
+      ).map(referenceId).toSet();
+      final snapshot = await db
+          .collection('payment_methods')
+          .get();
       final methods = snapshot.docs
+          .where((doc) {
+            final data = doc.data();
+            final globallyActive =
+                data['payment_methods_status'] != false;
+            return enabled.contains(doc.id) ||
+                (globallyActive &&
+                    !disabled.contains(doc.id));
+          })
           .map((doc) {
             final data = Map<String, dynamic>.from(doc.data());
             return <String, dynamic>{
@@ -1240,143 +1250,96 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
                   (data['id_payment_methods'] ?? doc.id).toString(),
               '_doc_id': doc.id,
               'payment_methods_name':
-                  (data['payment_methods_name'] ?? '').toString().trim(),
+                  (data['payment_methods_name'] ?? '')
+                      .toString()
+                      .trim(),
             };
           })
-          .where((item) => (item['payment_methods_name'] as String).isNotEmpty)
+          .where((item) =>
+              (item['payment_methods_name'] as String).isNotEmpty)
           .toList()
-        ..sort((a, b) => (a['payment_methods_name'] as String)
-            .toLowerCase()
-            .compareTo((b['payment_methods_name'] as String).toLowerCase()));
-      if (!mounted) return;
+        ..sort((a, b) =>
+            (a['payment_methods_name'] as String)
+                .toLowerCase()
+                .compareTo(
+                  (b['payment_methods_name'] as String)
+                      .toLowerCase(),
+                ));
+      if (!mounted || selectedBranchId != branchId) return;
+      final validIds = methods
+          .map((method) =>
+              method['id_payment_methods'].toString())
+          .toSet();
+      for (int i = advancePayments.length - 1; i >= 0; i--) {
+        if (!validIds.contains(
+          advancePayments[i]['id'].toString(),
+        )) {
+          removeAdvancePayment(i);
+        }
+      }
       setState(() {
         paymentMethods = methods;
         loadingPaymentMethods = false;
       });
     } catch (e) {
       debugPrint('Error al cargar formas de pago: $e');
-      if (!mounted) return;
-      setState(() => loadingPaymentMethods = false);
+      if (!mounted || selectedBranchId != branchId) return;
+      setState(() {
+        paymentMethods = [];
+        loadingPaymentMethods = false;
+      });
       showError('No se pudieron cargar las formas de pago.');
     }
   }
 
   Widget paymentMethodSelector() {
-    final filteredMethods = paymentMethods.where((method) {
-      final name = (method['payment_methods_name'] ?? '')
-          .toString()
-          .trim()
-          .toLowerCase();
-      return name.contains(paymentMethodQuery);
-    }).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Text(
           'Selecciona una o varias formas de pago que ya estén registradas.',
-          style: TextStyle(color: _ordHint, fontSize: 13, height: 1.4),
+          style: TextStyle(
+            color: _ordHint,
+            fontSize: 13,
+            height: 1.4,
+          ),
         ),
         const SizedBox(height: 12),
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border.all(color: _ordTeal, width: 1.5),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            children: [
-              ListTile(
-                title: const Text('Seleccionar forma de pago',
-                    style: TextStyle(
-                        color: _ordText,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14)),
-                subtitle: Text(
-                  advancePayments.isNotEmpty
-                      ? '${advancePayments.length} forma(s) agregada(s)'
-                      : 'Selecciona una o varias formas de pago',
-                  style: TextStyle(
-                    color: advancePayments.isNotEmpty ? _ordTeal : _ordHint,
-                    fontSize: 12,
-                  ),
-                ),
-                trailing: Icon(
-                  paymentMethodsOpen
-                      ? Icons.keyboard_arrow_up_rounded
-                      : Icons.keyboard_arrow_down_rounded,
-                  color: _ordTeal,
-                ),
-                onTap: locked
-                    ? null
-                    : () => setState(() {
-                          paymentMethodsOpen = !paymentMethodsOpen;
-                          if (!paymentMethodsOpen) {
-                            paymentMethodQuery = '';
-                            paymentMethodSearchCtrl.clear();
-                          }
-                        }),
-              ),
-              if (paymentMethodsOpen) ...[
-                const Divider(height: 1, color: _ordBorder),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
-                  child: TextField(
-                    controller: paymentMethodSearchCtrl,
-                    enabled: !locked,
-                    onChanged: (value) => setState(
-                        () => paymentMethodQuery = value.trim().toLowerCase()),
-                    decoration: _ordDecoration(
-                      hint: 'Buscar forma de pago...',
-                      enabled: !locked,
-                    ).copyWith(
-                      prefixIcon:
-                          const Icon(Icons.search_rounded, color: _ordTeal),
-                    ),
-                  ),
-                ),
-                if (loadingPaymentMethods)
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: CircularProgressIndicator(color: _ordTeal),
-                  )
-                else if (filteredMethods.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(14),
-                    child: Text(
-                      'No hay formas de pago registradas que coincidan.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: _ordHint),
-                    ),
-                  )
-                else
-                  ...filteredMethods.map((method) {
-                    final id = method['id_payment_methods'].toString();
-                    final name =
-                        (method['payment_methods_name'] ?? '').toString();
-                    final selected =
-                        advancePayments.any((p) => p['id'] == id);
-                    return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 3),
-                      leading: Icon(
-                        selected
-                            ? Icons.check_circle_rounded
-                            : Icons.radio_button_unchecked_rounded,
-                        color: selected ? _ordTeal : _ordBorder,
-                        size: 25,
-                      ),
-                      title: Text(name,
-                          style: const TextStyle(
-                              color: _ordText, fontSize: 15)),
-                      selected: selected,
-                      selectedTileColor: _ordTeal.withValues(alpha: 0.08),
-                      onTap: locked ? null : () => addAdvancePayment(id),
-                    );
-                  }),
-                const SizedBox(height: 8),
-              ],
-            ],
-          ),
+        SearchableDropdown(
+          text: loadingPaymentMethods
+              ? 'Cargando formas de pago...'
+              : advancePayments.isEmpty
+                  ? 'Seleccionar forma de pago'
+                  : '${advancePayments.length} forma(s) agregada(s)',
+          searchHint: 'Buscar forma de pago...',
+          height: 52,
+          width: double.infinity,
+          multiple: true,
+          enabled: !locked && !loadingPaymentMethods,
+          options: paymentMethods.map((method) {
+            return MapEntry(
+              method['id_payment_methods'].toString(),
+              method['payment_methods_name'].toString(),
+            );
+          }).toList(),
+          selectedValues: advancePayments
+              .map((payment) => payment['id'].toString())
+              .toSet(),
+          onChanged: (values) {
+            if (locked || !mounted) return;
+            for (int i = advancePayments.length - 1; i >= 0; i--) {
+              if (!values.contains(
+                advancePayments[i]['id'].toString(),
+              )) {
+                removeAdvancePayment(i);
+              }
+            }
+            for (final id in values) {
+              if (!advancePayments.any((p) => p['id'] == id)) {
+                addAdvancePayment(id);
+              }
+            }
+          },
         ),
       ],
     );
@@ -1419,6 +1382,7 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
         }
         loadingOptions = false;
       });
+      await loadPaymentMethods();
       await loadProductOptions();
     } catch (e) {
       debugPrint('Error al cargar opciones del pedido: $e');
@@ -1433,7 +1397,12 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
   Future<void> loadProductOptions() async {
     final id = selectedBranchId;
     if (id == null || id.isEmpty) {
-      if (mounted) setState(() => productOptions = []);
+      if (mounted) {
+        setState(() {
+          productOptions = [];
+          loadingProducts = false;
+        });
+      }
       return;
     }
     if (mounted) {
@@ -1448,7 +1417,7 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
       });
     } catch (e) {
       debugPrint('Error al cargar productos: $e');
-      if (!mounted) return;
+      if (!mounted || selectedBranchId != id) return;
       setState(() => loadingProducts = false);
       showError(
         'No se pudieron cargar los productos de la sucursal.',
@@ -1461,7 +1430,6 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
     qtyCtrls.clear();
     priceCtrls.clear();
     orderItems.clear();
-    openSaleTypeKey = null;
     expandedOrderItemKey = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       for (final c in controllers) {
@@ -1475,10 +1443,6 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
     final id = product['id'].toString();
     if (orderItems.any((i) => keyOf(i) == id)) {
       stepController(qtyCtrls[id]!, 1, min: 1);
-      setState(() {
-        productsOpen = false;
-        productSearchCtrl.clear();
-      });
       return;
     }
     final saleTypes = getSaleTypes(product);
@@ -1502,26 +1466,19 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
         text: fmtNum(price),
       );
       expandedOrderItemKey = id;
-      productsOpen = false;
-      productSearchCtrl.clear();
     });
     clearMessages();
   }
-
   void removeItem(String key) {
     if (locked) return;
     setState(() {
       orderItems.removeWhere((i) => keyOf(i) == key);
       final q = qtyCtrls.remove(key);
       final p = priceCtrls.remove(key);
-      // Se liberan después de que los TextField salgan del árbol.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         q?.dispose();
         p?.dispose();
       });
-      if (openSaleTypeKey == key) {
-        openSaleTypeKey = null;
-      }
       if (expandedOrderItemKey == key) expandedOrderItemKey = null;
     });
     clearMessages();
@@ -1571,9 +1528,6 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
     }
     setState(() {
       selectedBranchId = id;
-      branchOpen = false;
-      // Al cambiar de sucursal se retiran solo los productos de catálogo.
-      // Los productos creados para este pedido se conservan.
       final catalogKeys = orderItems
           .where((item) => item['is_custom_order_product'] != true)
           .map(keyOf)
@@ -1584,7 +1538,6 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
       for (final key in catalogKeys) {
         final q = qtyCtrls.remove(key);
         final p = priceCtrls.remove(key);
-        // Se liberan después de que los TextField salgan del árbol.
         WidgetsBinding.instance.addPostFrameCallback((_) {
           q?.dispose();
           p?.dispose();
@@ -1594,9 +1547,9 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
           catalogKeys.contains(expandedOrderItemKey)) {
         expandedOrderItemKey = null;
       }
-      openSaleTypeKey = null;
       productOptions = [];
     });
+    loadPaymentMethods();
     loadProductOptions();
     clearMessages();
   }
@@ -1679,15 +1632,34 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
       });
     }
     total = OrderService.round2(total);
+    if (loadingPaymentMethods) {
+      showError('Espera a que se carguen las formas de pago.');
+      return null;
+    }
+    final validPaymentIds = paymentMethods
+        .map((method) =>
+            method['id_payment_methods'].toString())
+        .toSet();
+    if (advancePayments.any(
+      (payment) =>
+          !validPaymentIds.contains(payment['id'].toString()),
+    )) {
+      showError(
+        'Hay formas de pago que no están habilitadas en esta sucursal.',
+      );
+      return null;
+    }
     final paid = paidAmount;
     if (!paid.isFinite || paid < 0) {
       showError('Ingresa un pago válido.');
       return null;
     }
-    if (paid > total) {
-      showError(
-        'El pago no puede ser mayor al total del pedido.',
-      );
+    final cashReceived = OrderService.round2(advancePayments
+        .where(isCashPayment)
+        .fold<double>(0, (sum, payment) => sum + parseNum(
+          (payment['controller'] as TextEditingController).text)));
+    if (changeAmount > cashReceived) {
+      showError('El excedente debe poder devolverse en efectivo.');
       return null;
     }
     if (paid > 0 && advancePayments.isEmpty) {
@@ -1701,6 +1673,24 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
       if (!amount.isFinite || amount < 0) {
         showError('Revisa las cantidades de cada forma de pago.');
         return null;
+      }
+    }
+    var remainingChange = changeAmount;
+    final netPayments = <Map<String, dynamic>>[];
+    for (final payment in advancePayments) {
+      var amount = OrderService.round2(parseNum(
+        (payment['controller'] as TextEditingController).text));
+      if (isCashPayment(payment)) {
+        final deduction = remainingChange.clamp(0.0, amount).toDouble();
+        amount = OrderService.round2(amount - deduction);
+        remainingChange = OrderService.round2(remainingChange - deduction);
+      }
+      if (amount > 0) {
+        netPayments.add({
+          'id_payment_methods': payment['id'],
+          'payment_methods_name': paymentMethodName(payment['id'] as String?),
+          'amount': amount,
+        });
       }
     }
     final d = deliveryDate!;
@@ -1717,20 +1707,13 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
       'total_order': total,
       'paid_amount': paid,
       'balance_due': OrderService.round2(total - paid),
-      'payment_method': advancePayments
-          .map((payment) => {
-                'id_payment_methods': payment['id'],
-                'payment_methods_name':
-                    paymentMethodName(payment['id'] as String?),
-                'amount': OrderService.round2(parseNum(
-                  (payment['controller'] as TextEditingController).text,
-                )),
-              })
-          .where((payment) => (payment['amount'] as double) > 0)
-          .toList(),
+      'payment_method': netPayments,
+      'initial_payment_amount': paid,
+      'initial_received_amount': receivedAmount,
+      'initial_change': changeAmount,
+      'payment_status': balanceDue <= 0.009 ? 'pagado' : 'pendiente',
     };
   }
-
   InputDecoration _ordDecoration({
     required String hint,
     String? prefixText,
@@ -1743,7 +1726,6 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
         borderSide: BorderSide(color: color, width: width),
       );
     }
-
     return InputDecoration(
       hintText: hint,
       hintStyle: const TextStyle(
@@ -1885,7 +1867,6 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
         onChanged?.call(formatted);
       }
     }
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1970,8 +1951,6 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
     if (isEmployee) {
       return const SizedBox.shrink();
     }
-    final fixed = !branchEditable;
-    final open = branchOpen && !locked && !fixed;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1984,101 +1963,28 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
           ),
         ),
         const SizedBox(height: 9),
-        InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: locked || fixed
-              ? null
-              : () => setState(() => branchOpen = !branchOpen),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(
-              horizontal: 18,
-              vertical: 16,
-            ),
-            decoration: BoxDecoration(
-              color: fixed || locked ? _ordFill : Colors.white,
-              border: Border.all(
-                color: open ? _ordTeal : _ordBorder,
-                width: open ? 1.6 : 1,
-              ),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    selectedBranchId == null
-                        ? 'Selecciona una sucursal'
-                        : branchNameFor(selectedBranchId),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: selectedBranchId == null ? _ordHint : _ordText,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-                if (!fixed)
-                  Icon(
-                    open
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    color: open ? _ordTeal : _ordHint,
-                  ),
-              ],
-            ),
-          ),
+        SearchableDropdown(
+          text: selectedBranchId == null
+              ? 'Selecciona una sucursal'
+              : branchNameFor(selectedBranchId),
+          searchHint: 'Buscar sucursal...',
+          height: 52,
+          width: double.infinity,
+          enabled: !locked && branchEditable && !loadingOptions && branches.isNotEmpty,
+          options: branches.map((branch) {
+            final id = branch['id'].toString();
+            return MapEntry(id, branchNameFor(id));
+          }).toList(),
+          selectedValues: {?selectedBranchId},
+          onChanged: (values) {
+            if (values.isNotEmpty) {
+              selectBranch(values.first);
+            }
+          },
         ),
-        if (open)
-          Container(
-            margin: const EdgeInsets.only(top: 6),
-            padding: const EdgeInsets.all(10),
-            constraints: const BoxConstraints(maxHeight: 260),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAFCFC),
-              border: Border.all(color: _ordBorder),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: ListView(
-              shrinkWrap: true,
-              children: branches.map((branch) {
-                final id = branch['id'].toString();
-                final selected = id == selectedBranchId;
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: selected ? _ordTeal : const Color(0xFFE2E8E8),
-                      width: selected ? 1.5 : 1,
-                    ),
-                  ),
-                  child: ListTile(
-                    dense: true,
-                    title: Text(
-                      branchNameFor(id),
-                      style: const TextStyle(color: _ordText),
-                    ),
-                    trailing: selected
-                        ? const Icon(
-                            Icons.check_circle_rounded,
-                            color: _ordTeal,
-                          )
-                        : const Icon(
-                            Icons.chevron_right_rounded,
-                            color: _ordHint,
-                          ),
-                    onTap: () => selectBranch(id),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
       ],
     );
   }
-
   Future<DateTime?> showOrderCalendar({
     required DateTime initial,
     required DateTime min,
@@ -2134,19 +2040,18 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton(
+                      child: CancelButton(
                         onPressed: () => Navigator.of(dialogContext).pop(),
-                        style: _ordCancelStyle,
-                        child: const Text('Cancelar'),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: OutlinedButton(
+                      child: PrimaryButton(
+                        text: 'Aceptar',
+                        height: 44,
+                        fontSize: 14,
                         onPressed: () =>
                             Navigator.of(dialogContext).pop(selection),
-                        style: _ordAcceptStyle,
-                        child: const Text('Aceptar'),
                       ),
                     ),
                   ],
@@ -2296,15 +2201,15 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
     Map<String, dynamic> item,
     String key,
   ) {
-    final types = (item['sale_types'] as List).map((e) {
-      final type = Map<String, dynamic>.from(e as Map);
+    final types = (item['sale_types'] as List).whereType<Map>().map((e) {
+    final type = Map<String, dynamic>.from(e);
       type['allows_decimal'] = true;
       return type;
-    }).toList();
+    }).where((type) => type['status'] != false).toList();
     final selected = selectedSaleType(item);
     final selectedId = selected['id_type'].toString();
-    final selectedName = (selected['name_type'] ?? 'Unidad').toString();
-    final isOpen = openSaleTypeKey == key && !locked;
+    final selectedName =
+        (selected['name_type'] ?? 'Unidad').toString();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2317,123 +2222,36 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
           ),
         ),
         const SizedBox(height: 8),
-        InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: locked
-              ? null
-              : () {
-                  setState(() {
-                    openSaleTypeKey = isOpen ? null : key;
-                  });
-                },
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(
-              horizontal: 18,
-              vertical: 16,
-            ),
-            decoration: BoxDecoration(
-              color: locked ? _ordFill : Colors.white,
-              border: Border.all(
-                color: isOpen ? _ordTeal : _ordBorder,
-                width: isOpen ? 1.6 : 1,
-              ),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    selectedName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: _ordText,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-                Icon(
-                  isOpen
-                      ? Icons.keyboard_arrow_up_rounded
-                      : Icons.keyboard_arrow_down_rounded,
-                  color: isOpen ? _ordTeal : _ordHint,
-                ),
-              ],
-            ),
-          ),
+        SearchableDropdown(
+          text: selectedName,
+          searchHint: 'Buscar forma de venta...',
+          height: 52,
+          width: double.infinity,
+          enabled: !locked,
+          options: types.map((type) {
+            final name =
+                (type['name_type'] ?? 'Unidad').toString();
+            final price = OrderService.toDouble(type['price']);
+            return MapEntry(
+              type['id_type'].toString(),
+              '$name - ${money(price)}',
+            );
+          }).toList(),
+          selectedValues: {selectedId},
+          onChanged: (values) {
+            if (values.isEmpty || locked) return;
+            for (final type in types) {
+              if (type['id_type'].toString() == values.first) {
+                changeSaleType(key, type);
+                break;
+              }
+            }
+          },
         ),
-        if (isOpen)
-          Container(
-            margin: const EdgeInsets.only(top: 6),
-            padding: const EdgeInsets.all(10),
-            constraints: const BoxConstraints(maxHeight: 230),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAFCFC),
-              border: Border.all(color: _ordBorder),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: ListView(
-              shrinkWrap: true,
-              children: types.map((type) {
-                final id = type['id_type'].toString();
-                final name = (type['name_type'] ?? 'Unidad').toString();
-                final price = OrderService.toDouble(type['price']);
-                final isSelected = id == selectedId;
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isSelected ? _ordTeal : const Color(0xFFE2E8E8),
-                      width: isSelected ? 1.5 : 1,
-                    ),
-                  ),
-                  child: ListTile(
-                    dense: true,
-                    title: Text(
-                      name,
-                      style: const TextStyle(
-                        color: _ordText,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    subtitle: Text(
-                      money(price),
-                      style: const TextStyle(
-                        color: _ordMuted,
-                        fontSize: 12,
-                      ),
-                    ),
-                    trailing: isSelected
-                        ? const Icon(
-                            Icons.check_circle_rounded,
-                            color: _ordTeal,
-                          )
-                        : const Icon(
-                            Icons.chevron_right_rounded,
-                            color: _ordHint,
-                          ),
-                    onTap: () => changeSaleType(key, type),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
       ],
     );
   }
-
   Widget productsSection() {
-    final query = productSearchCtrl.text.trim().toLowerCase();
-    final options = productOptions.where((p) {
-      final name = (p['name_product'] ?? '').toString().toLowerCase();
-      final code = (p['barcode'] ?? '').toString().toLowerCase();
-      return name.contains(query) || code.contains(query);
-    }).toList();
-    final open = productsOpen && !locked;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2456,168 +2274,76 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
         ),
         const SizedBox(height: 16),
         if (!locked) ...[
-          Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAFCFC),
-              border: Border.all(color: _ordBorder),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              children: [
-                ListTile(
-                  title: const Text(
-                    'Agregar productos',
-                    style: TextStyle(
-                      color: _ordText,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                    ),
-                  ),
-                  trailing: Icon(
-                    open
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    color: _ordTeal,
-                  ),
-                  onTap: () {
-                    setState(() {
-                      productsOpen = !productsOpen;
-                      if (productsOpen) {
-                        showCustomProductForm = false;
-                        customNameCtrl.clear();
-                        customDescriptionCtrl.clear();
-                        customSaleTypes.clear();
-                      }
-                    });
-                  },
-                ),
-                if (open) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                    child: TextField(
-                      controller: productSearchCtrl,
-                      onChanged: (_) => setState(() {}),
-                      decoration: InputDecoration(
-                        hintText: 'Buscar producto por nombre o código...',
-                        prefixIcon: const Icon(
-                          Icons.search_rounded,
-                          color: _ordTeal,
-                        ),
-                        filled: true,
-                        fillColor: Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: _ordBorder,
-                          ),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: _ordTeal,
-                            width: 1.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (loadingProducts)
-                    const Padding(
-                      padding: EdgeInsets.all(14),
-                      child: Center(
-                        child: CircularProgressIndicator(
-                          color: _ordTeal,
-                        ),
-                      ),
-                    )
-                  else if (options.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(14),
-                      child: Text(
-                        'No hay productos con inventario en esta sucursal que coincidan.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: _ordHint,
-                        ),
-                      ),
-                    )
-                  else
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxHeight: 260,
-                      ),
-                      child: ListView(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.fromLTRB(
-                          12,
-                          0,
-                          12,
-                          10,
-                        ),
-                        children: options.map((product) {
-                          final id = product['id'].toString();
-                          final added = orderItems.any(
-                            (i) => keyOf(i) == id,
-                          );
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 6),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: added
-                                    ? _ordTeal
-                                    : const Color(0xFFE2E8E8),
-                                width: added ? 1.5 : 1,
-                              ),
-                            ),
-                            child: ListTile(
-                              dense: true,
-                              title: Text(
-                                (product['name_product'] ?? 'Producto')
-                                    .toString(),
-                                style: const TextStyle(
-                                  color: _ordText,
-                                ),
-                              ),
-                              subtitle: Text(
-                                money(
-                                  OrderService.toDouble(
-                                    product['prince'],
-                                  ),
-                                ),
-                                style: const TextStyle(
-                                  color: _ordMuted,
-                                  fontSize: 12,
-                                ),
-                              ),
-                              trailing: Icon(
-                                added
-                                    ? Icons.check_circle_rounded
-                                    : Icons.add_circle_outline_rounded,
-                                color: _ordTeal,
-                              ),
-                              onTap: () => addProduct(product),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  const SizedBox(height: 4),
-                ],
-              ],
-            ),
+          SearchableDropdown(
+            text: loadingProducts
+                ? 'Cargando productos...'
+                : 'Agregar productos',
+            searchHint: 'Buscar producto por nombre o código...',
+            height: 52,
+            width: double.infinity,
+            enabled: !loadingProducts && selectedBranchId != null && productOptions.isNotEmpty,
+            options: productOptions.map((product) {
+              final name =
+                  (product['name_product'] ?? 'Producto').toString();
+              final code =
+                  (product['barcode'] ?? '').toString().trim();
+              final price =
+                  OrderService.toDouble(product['prince']);
+              return MapEntry(
+                product['id'].toString(),
+                '$name${code.isEmpty ? '' : ' - $code'} - ${money(price)}',
+              );
+            }).toList(),
+            selectedValues: const <String>{},
+            onChanged: (values) {
+              if (values.isEmpty || locked) return;
+              for (final product in productOptions) {
+                if (product['id'].toString() == values.first) {
+                  if (showCustomProductForm) {
+                    addCustomOrderProduct();
+                  }
+                  addProduct(product);
+                  break;
+                }
+              }
+            },
           ),
           const SizedBox(height: 10),
           if (!showCustomProductForm)
-            OutlinedButton(
-              onPressed: addCustomOrderProduct,
-              style: _ordAcceptStyle,
-              child: const Text(
-                'Agregar producto por pedido',
+            SizedBox(
+              height: 52,
+              child: OutlinedButton(
+                onPressed: addCustomOrderProduct,
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: _ordTeal.withValues(alpha: 0.12),
+                  foregroundColor: _ordText,
+                  side: const BorderSide(
+                    color: _ordTeal,
+                    width: 1.5,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Agregar producto por pedido',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: _ordTeal,
+                      size: 22,
+                    ),
+                  ],
+                ),
               ),
             ),
           if (showCustomProductForm) customProductForm(),
@@ -2681,7 +2407,6 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
           InkWell(
             onTap: () => setState(() {
               expandedOrderItemKey = expanded ? null : key;
-              openSaleTypeKey = null;
             }),
             child: Row(
               children: [
@@ -2978,6 +2703,11 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
                 'Total del pedido',
                 money(total),
               ),
+              if (changeAmount > 0) ...[
+                _summaryRow('Cantidad recibida', money(receivedAmount)),
+                _summaryRow('Cambio a entregar', money(changeAmount),
+                    color: const Color(0xFF1565C0)),
+              ],
               _summaryRow(
                 'Anticipo',
                 money(paid),
@@ -3137,21 +2867,18 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
                 const SizedBox(height: 24),
                 Row(
                   children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () =>
-                            Navigator.of(dialogContext).pop(false),
-                        style: _ordCancelStyle,
-                        child: const Text('Cancelar'),
+                   Expanded(
+                      child: CancelButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(false),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: OutlinedButton(
-                        onPressed: () =>
-                            Navigator.of(dialogContext).pop(true),
-                        style: _ordAcceptStyle,
-                        child: const Text('Aceptar'),
+                      child: PrimaryButton(
+                        text: 'Aceptar',
+                        height: 44,
+                        fontSize: 14,
+                        onPressed: () => Navigator.of(dialogContext).pop(true),
                       ),
                     ),
                   ],
@@ -3207,7 +2934,7 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       if (imprimir) {
-        await OrderTicket.show(
+        await OrderTicket.printNow(
           context,
           orderId: orderId,
           order: fullOrder,
@@ -3401,8 +3128,8 @@ class _TimeWheelDialog extends StatefulWidget {
   State<_TimeWheelDialog> createState() => _TimeWheelDialogState();
 }
 class _TimeWheelDialogState extends State<_TimeWheelDialog> {
-  late int _period; // 0 = AM, 1 = PM
-  late int _hour; // 1 a 12
+  late int _period;
+  late int _hour; 
   late int _minute;
   late final FixedExtentScrollController _periodCtrl;
   late final FixedExtentScrollController _hourCtrl;
@@ -3542,23 +3269,22 @@ class _TimeWheelDialogState extends State<_TimeWheelDialog> {
               child: Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton(
-                      style: _ordCancelStyle,
+                    child: CancelButton(
                       onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Cancelar'),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: OutlinedButton(
-                      style: _ordAcceptStyle,
+                    child: PrimaryButton(
+                      text: 'Aceptar',
+                      height: 44,
+                      fontSize: 14,
                       onPressed: () => Navigator.of(context).pop(
                         TimeOfDay(
                           hour: (_hour % 12) + (_period == 1 ? 12 : 0),
                           minute: _minute,
                         ),
                       ),
-                      child: const Text('Aceptar'),
                     ),
                   ),
                 ],

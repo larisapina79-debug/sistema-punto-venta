@@ -3,7 +3,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../services/branch_service.dart';
 import '../../widgets/app_header.dart';
-import '../../widgets/new.dart';
+import '../../widgets/primary_button.dart';
+import '../../widgets/pagination.dart';
 import '../users/users_screen.dart';
 import 'branch_detail.dart';
 import 'branch_form_screen.dart';
@@ -35,7 +36,7 @@ final List<String>? initialBranchIds;
   State<BranchesScreen> createState() => _BranchesScreenState();
 }
 class _BranchesScreenState extends State<BranchesScreen> {
-  static const int _pageSize = 5;
+  static const int _pageSize = 25;
   final BranchService _service = BranchService();
   final TextEditingController _searchCtrl = TextEditingController();
   final Map<String, Future<_BranchStats>> _statsCache = {};
@@ -207,43 +208,47 @@ class _BranchesScreenState extends State<BranchesScreen> {
     );
   }
 
-  Widget _nuevoButton() {
-    return SizedBox(
-      height: 48,
-      child: NuevoButton(
-        onPressed: () {
-          showDialog<void>(
-            context: context,
-            barrierColor: Colors.black54,
-            builder: (ctx) {
-              final size = MediaQuery.of(ctx).size;
-              final ancho = size.width > 948 ? 900.0 : size.width - 32;
-              final alto = size.height * 0.88;
-              return Dialog(
-                backgroundColor: Colors.white,
-                surfaceTintColor: Colors.transparent,
-                insetPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 24,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: SizedBox(
-                  width: ancho,
-                  height: alto,
-                  child: const BranchFormScreen(),
-                ),
-              );
-            },
+ Widget _nuevoButton() {
+  return PrimaryButton(
+    text: 'Registar',
+    height: 48,
+    width: 140,
+    fontSize: 14,
+    onPressed: () {
+      showDialog<void>(
+        context: context,
+        barrierColor: Colors.black54,
+        builder: (ctx) {
+          final size = MediaQuery.of(ctx).size;
+          final ancho = size.width > 948 ? 900.0 : size.width - 32;
+          final alto = size.height * 0.88;
+          return Dialog(
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 24,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: SizedBox(
+              width: ancho,
+              height: alto,
+              child: const BranchFormScreen(),
+            ),
           );
         },
-      ),
-    );
-  }
+      );
+    },
+  );
+}
 
- Widget _barraBusquedaYRegistro() {
+Widget _barraBusquedaYRegistro() {
+  if (!_esAdministrador) {
+    return _searchField();
+  }
   return LayoutBuilder(
     builder: (context, constraints) {
       if (constraints.maxWidth >= 650) {
@@ -905,110 +910,6 @@ Widget _branchCard(
   );
 }
 
-  Widget _pageButton(
-    String label, {
-    bool selected = false,
-    VoidCallback? onTap,
-  }) {
-    final isArrow = label == '‹' || label == '›';
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        width: 36,
-        height: 36,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected
-              ? _accent.withValues(alpha: 0.12)
-              : Colors.transparent,
-          border: Border.all(
-            color: selected
-                ? _accent
-                : isArrow
-                    ? _borderGrey
-                    : Colors.transparent,
-            width: 1.5,
-          ),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: isArrow
-            ? Icon(
-                label == '‹'
-                    ? Icons.chevron_left_rounded
-                    : Icons.chevron_right_rounded,
-                size: 23,
-                color: onTap == null ? Colors.black26 : Colors.black,
-              )
-            : Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight:
-                      selected ? FontWeight.bold : FontWeight.w500,
-                  color: Colors.black,
-                ),
-              ),
-      ),
-    );
-  }
-
-  Widget _pagination(
-    int total,
-    int totalPages,
-    int start,
-    int end,
-  ) {
-    final canPrev = _page > 0;
-    final canNext = _page < totalPages - 1;
-    const visible = 5;
-    final maxStart =
-        totalPages > visible ? totalPages - visible : 0;
-    final first = (_page - 2).clamp(0, maxStart).toInt();
-    final last = (first + visible) < totalPages
-        ? first + visible
-        : totalPages;
-    return Row(
-    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-    crossAxisAlignment: CrossAxisAlignment.center,
-    children: [
-      Expanded(
-        child: Text(
-          total == 0
-              ? 'Mostrando 0 sucursales'
-              : 'Mostrando ${start + 1} - $end de $total sucursales',
-          style: const TextStyle(
-            color: Color(0xFF8A8A8A),
-            fontSize: 13,
-          ),
-        ),
-      ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _pageButton(
-              '‹',
-              onTap: canPrev ? () => setState(() => _page--) : null,
-            ),
-            for (int i = first; i < last; i++) ...[
-              const SizedBox(width: 5),
-              _pageButton(
-                '${i + 1}',
-                selected: i == _page,
-                onTap: () => setState(() => _page = i),
-              ),
-            ],
-            const SizedBox(width: 5),
-            _pageButton(
-              '›',
-              onTap: canNext ? () => setState(() => _page++) : null,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final isMobile = MediaQuery.of(context).size.width < 600;
@@ -1117,7 +1018,17 @@ Widget _branchCard(
                     ),
                   ),
                     const SizedBox(height: 12),
-                    _pagination(total, totalPages, start, end),
+                     PaginationWidget(
+                      currentPage: _page,
+                      totalItems: total,
+                      itemsPerPage: _pageSize,
+                      itemLabel: 'sucursales',
+                      onPageChanged: (page) {
+                        setState(() {
+                          _page = page;
+                        });
+                      },
+                    ),
                   ],
                 ),
                 );

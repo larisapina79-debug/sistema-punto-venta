@@ -3,10 +3,15 @@ import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/app_header.dart';
 import '../../widgets/search.dart';
+import '../../widgets/primary_button.dart';
+import '../../widgets/cancel.dart';
+import '../../widgets/pagination.dart';
+import '../../widgets/searchable_dropdown.dart';
 import 'sale_screen.dart';
 import 'sales_comparison_screen.dart';
 import 'sale_detail_screen.dart';
 import 'ticket_sale_screen.dart';
+
 
 const Color _accent = Color(0xFF63B7C4);
 const Color _borderGrey = Color(0xFFE0E0E0);
@@ -135,7 +140,7 @@ class _SaleHistoryScreenState extends State<SaleHistoryScreen> {
   }
   String _search = '';
   final _searchCtrl = TextEditingController();
-  String _period = 'Este mes';
+  String _period = 'Mes';
   String _selectedBranch = '';
   DateTime? _from;
   DateTime? _to;
@@ -145,9 +150,7 @@ class _SaleHistoryScreenState extends State<SaleHistoryScreen> {
   Map<String, String> _paymentNames = {};
   final GlobalKey _paymentMenuKey = GlobalKey();
   OverlayEntry? _paymentOverlay;
-  final GlobalKey _branchMenuKey = GlobalKey();
-  OverlayEntry? _branchOverlay;
-  static const int _pageSize = 25;
+  static const int _pageSize = 50;
   String get _role =>
       (Session.user?.roleUser ?? '').trim().toLowerCase();
   bool get _admin => _role == 'administrador';
@@ -184,7 +187,7 @@ bool _canSeeSale(Map<String, dynamic> data) {
     } else {
       result = <String>{};
     }
-    if (widget.allowedBranchIds != null) {
+    if (!_admin && widget.allowedBranchIds != null) {
       result = result == null
           ? {...widget.allowedBranchIds!}
           : result.intersection(widget.allowedBranchIds!);
@@ -200,7 +203,7 @@ bool _canSeeSale(Map<String, dynamic> data) {
   @override
   void initState() {
     super.initState();
-    if (!_employee) _changePeriod('Este mes', notify: false);
+    if (!_employee) _changePeriod('Mes', notify: false);
     _loadBranches();
     _loadSaleReferences();
   }
@@ -296,10 +299,10 @@ bool _canSeeSale(Map<String, dynamic> data) {
       if (value == 'Hoy') {
         _from = today;
         _to = today;
-      } else if (value == 'Esta semana') {
+      } else if (value == 'Semana') {
         _from = today.subtract(Duration(days: today.weekday - 1));
         _to = today.add(Duration(days: 7 - today.weekday));
-      } else if (value == 'Este año') {
+      } else if (value == 'Año') {
         _from = DateTime(now.year, 1, 1);
         _to = DateTime(now.year, 12, 31);
       } else {
@@ -381,19 +384,39 @@ bool _canSeeSale(Map<String, dynamic> data) {
     ));
   }
 
-  Widget _backButton() => Align(
-    alignment: Alignment.centerLeft,
-    child: TextButton.icon(
-      onPressed: _returnToSales,
-      icon: const Icon(Icons.arrow_back, size: 20),
-      label: const Text('Regresar', style: TextStyle(fontWeight: FontWeight.w700)),
-      style: TextButton.styleFrom(
-        foregroundColor: _accent,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+ Widget _backButton() => Padding(
+  padding: const EdgeInsets.only(top: 24),
+  child: Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1100),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: _returnToSales,
+          icon: const Icon(
+            Icons.arrow_back,
+            size: 24,
+          ),
+          label: const Text(
+            'Regresar',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          style: TextButton.styleFrom(
+            foregroundColor: _accent,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 0,
+              vertical: 6,
+            ),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ),
       ),
     ),
-  );
+  ),
+);
 
   void _openDetails(String saleId) {
     showDialog<void>(
@@ -422,189 +445,139 @@ bool _canSeeSale(Map<String, dynamic> data) {
     );
   }
 
-  void _closeBranchMenu() {
-    final entry = _branchOverlay;
-    _branchOverlay = null;
-    entry?.remove();
-    entry?.dispose();
-  }
- 
-void _openBranchMenu(
-  String value,
-  List<MapEntry<String, String>> options,
-) {
-  if (_branchOverlay != null) {
-    _closeBranchMenu();
+ void _closePaymentMethods() {
+  final entry = _paymentOverlay;
+  _paymentOverlay = null;
+  entry?.remove();
+  entry?.dispose();
+}
+
+void _openPaymentMethods() {
+  if (_paymentOverlay != null) {
+    _closePaymentMethods();
     return;
   }
-  _closePaymentMethods();
-  final button = _branchMenuKey.currentContext?.findRenderObject();
+
+  if (!_admin && !_supervisor) return;
+
+  final allowed = _authorizedBranches;
+
+  final branchId =
+      _selectedBranch.isNotEmpty && _canSeeBranch(_selectedBranch)
+          ? _selectedBranch
+          : (allowed != null && allowed.length == 1
+              ? allowed.first
+              : '');
+
+  final button = _paymentMenuKey.currentContext?.findRenderObject();
+
   if (button is! RenderBox || !button.hasSize) return;
+
   final overlay = Overlay.of(context);
-  final box = overlay.context.findRenderObject();
-  if (box is! RenderBox || !box.hasSize) return;
+  final overlayBox = overlay.context.findRenderObject();
+
+  if (overlayBox is! RenderBox || !overlayBox.hasSize) return;
+
   final position = button.localToGlobal(
     Offset.zero,
-    ancestor: box,
+    ancestor: overlayBox,
   );
-  final screenHeight = box.size.height;
-  final width = button.size.width;
-  final left = position.dx;
-  final below = position.dy + button.size.height + 6;
-  final availableBelow = screenHeight - below - 12;
-  final availableAbove = position.dy - 12;
-  final showBelow =
-      availableBelow >= 230 || availableBelow >= availableAbove;
-  final available =
-      showBelow ? availableBelow : availableAbove;
-  final desiredHeight =
-      (82.0 + (options.length + 1) * 48.0)
-          .clamp(130.0, 380.0)
-          .toDouble();
-  final height = desiredHeight
-      .clamp(100.0, available < 100 ? 100.0 : available)
+
+  final screenWidth = overlayBox.size.width;
+  final screenHeight = overlayBox.size.height;
+
+  final width = (button.size.width < 300 ? 300.0 : button.size.width)
+      .clamp(220.0, screenWidth - 24)
       .toDouble();
-  final top = showBelow
-      ? below
-      : position.dy - height - 6;
-  final entries = <MapEntry<String, String>>[
-    const MapEntry('', 'Todas'),
-    ...options,
-  ];
-  _branchOverlay = OverlayEntry(
-    builder: (_) => Stack(
+
+  final below = position.dy + button.size.height + 5;
+  final availableBelow = screenHeight - below - 12;
+  final availableAbove = position.dy - 17;
+
+  final left = position.dx
+      .clamp(12.0, screenWidth - width - 12)
+      .toDouble();
+
+  _paymentOverlay = OverlayEntry(
+    builder: (overlayContext) => Stack(
       children: [
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: _closeBranchMenu,
+            onTap: _closePaymentMethods,
             child: const ColoredBox(
               color: Colors.transparent,
             ),
           ),
         ),
-        Positioned(
-          left: left,
-          top: top,
-          width: width,
-          height: height,
-          child: Material(
-            color: Colors.white,
-            elevation: 7,
-            shadowColor: Colors.black26,
-            borderRadius: BorderRadius.circular(14),
-            clipBehavior: Clip.antiAlias,
-            child: Container(
-              decoration: BoxDecoration(
+        StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance
+              .collection('payment_methods')
+              .snapshots(),
+          builder: (context, snapshot) {
+            final count = snapshot.data?.docs.length ?? 2;
+
+            final desiredHeight =
+                (78.0 + count * 46.0).clamp(130.0, 340.0);
+
+            final showBelow =
+                availableBelow >= desiredHeight ||
+                availableBelow >= availableAbove;
+
+            final available =
+                showBelow ? availableBelow : availableAbove;
+
+            final height = desiredHeight.clamp(
+              100.0,
+              available < 100 ? 100.0 : available,
+            );
+
+            final top = showBelow
+                ? below
+                : position.dy - height - 5;
+
+            return Positioned(
+              left: left,
+              top: top,
+              width: width,
+              height: height,
+              child: Material(
                 color: Colors.white,
-                border: Border.all(
-                  color: _accent,
-                  width: 1.2,
-                ),
+                elevation: 7,
+                shadowColor: Colors.black26,
                 borderRadius: BorderRadius.circular(14),
+                clipBehavior: Clip.antiAlias,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border: Border.all(
+                      color: _accent,
+                      width: 1.2,
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: _BranchPaymentMethodsMenu(
+                    branchId: branchId,
+                    branchName:
+                        _branchNames[branchId] ?? 'Sucursal',
+                  ),
+                ),
               ),
-              child: _BranchSearchMenu(
-                entries: entries,
-                selected: value,
-                onSelect: (id) {
-                  _closeBranchMenu();
-                  setState(() {
-                    _selectedBranch = id;
-                    _page = 0;
-                  });
-                },
-              ),
-            ),
-          ),
+            );
+          },
         ),
       ],
     ),
   );
-  overlay.insert(_branchOverlay!);
+  overlay.insert(_paymentOverlay!);
 }
 
-  void _closePaymentMethods() {
-    final entry = _paymentOverlay;
-    _paymentOverlay = null;
-    entry?.remove();
-    entry?.dispose();
-  }
-
-  void _openPaymentMethods() {
-    _closeBranchMenu();
-    if (_paymentOverlay != null) {
-      _closePaymentMethods();
-      return;
-    }
-    if (!_admin && !_supervisor) return;
-    final allowed = _authorizedBranches;
-    final branchId = _selectedBranch.isNotEmpty && _canSeeBranch(_selectedBranch)
-        ? _selectedBranch
-        : (allowed != null && allowed.length == 1 ? allowed.first : '');
-    final button = _paymentMenuKey.currentContext?.findRenderObject();
-    if (button is! RenderBox || !button.hasSize) return;
-    final overlay = Overlay.of(context);
-    final overlayBox = overlay.context.findRenderObject();
-    if (overlayBox is! RenderBox || !overlayBox.hasSize) return;
-    final position = button.localToGlobal(Offset.zero, ancestor: overlayBox);
-    final screenWidth = overlayBox.size.width;
-    final screenHeight = overlayBox.size.height;
-    final width = (button.size.width < 300 ? 300.0 : button.size.width)
-        .clamp(220.0, screenWidth - 24).toDouble();
-    final below = position.dy + button.size.height + 5;
-    final availableBelow = screenHeight - below - 12;
-    final availableAbove = position.dy - 17;
-    final left = position.dx.clamp(12.0, screenWidth - width - 12).toDouble();
-    _paymentOverlay = OverlayEntry(builder: (overlayContext) => Stack(children: [
-      Positioned.fill(child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _closePaymentMethods,
-        child: const ColoredBox(color: Colors.transparent),
-      )),
-      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('payment_methods').snapshots(),
-        builder: (context, snapshot) {
-          final count = snapshot.data?.docs.length ?? 2;
-          final desiredHeight = (78.0 + count * 46.0).clamp(130.0, 340.0);
-          final showBelow = availableBelow >= desiredHeight ||
-              availableBelow >= availableAbove;
-          final available = showBelow ? availableBelow : availableAbove;
-          final height = desiredHeight.clamp(100.0, available < 100 ? 100.0 : available);
-          final top = showBelow ? below : position.dy - height - 5;
-          return Positioned(
-            left: left, top: top, width: width, height: height,
-            child: Material(
-              color: Colors.white,
-              elevation: 7,
-              shadowColor: Colors.black26,
-              borderRadius: BorderRadius.circular(14),
-              clipBehavior: Clip.antiAlias,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  border: Border.all(color: _accent, width: 1.2),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: _BranchPaymentMethodsMenu(
-                  branchId: branchId,
-                  branchName: _branchNames[branchId] ?? 'Sucursal',
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    ]));
-    overlay.insert(_paymentOverlay!);
-  }
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    _closePaymentMethods();
-    _closeBranchMenu();
-    super.dispose();
-  }
+@override
+void dispose() {
+  _searchCtrl.dispose();
+  _closePaymentMethods();
+  super.dispose();
+}
 
   Widget _metric(
     String title,
@@ -750,7 +723,7 @@ void _openBranchMenu(
         ),
       ],
     );
-   final printButton = InkWell(
+  final printButton = InkWell(
   borderRadius: BorderRadius.circular(12),
   onTap: () => SaleTicket.printNow(
     context,
@@ -760,14 +733,7 @@ void _openBranchMenu(
   child: Container(
     width: 38,
     height: 36,
-    decoration: BoxDecoration(
-      color: _accent.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(
-        color: _accent,
-        width: 1.5,
-      ),
-    ),
+    decoration: PrimaryButton.decoration(),
     child: const Icon(
       Icons.print_outlined,
       color: _accent,
@@ -969,7 +935,7 @@ void _openBranchMenu(
             borderRadius: BorderRadius.circular(13),
           ),
           child: Row(
-            children: ['Hoy', 'Esta semana', 'Este mes', 'Este año'].map((value) {
+            children: ['Hoy', 'Semana', 'Mes', 'Año'].map((value) {
               final selected = _period == value;
               return Expanded(
                 child: InkWell(
@@ -1010,66 +976,43 @@ void _openBranchMenu(
     );
   }
 
-  Widget _dateField(
-    String label,
-    DateTime? value,
-    bool from,
-  ) {
-    return Column(
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-          ),
+ Widget _dateField(
+  String label,
+  DateTime? value,
+  bool from,
+) {
+  return Column(
+    children: [
+      Text(
+        label,
+        style: const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
         ),
-        const SizedBox(height: 7),
-        InkWell(
-          onTap: () => _chooseDate(from),
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: _accent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: _accent,
-                width: 1.5,
-              ),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.calendar_today_outlined,
-                  size: 17,
-                  color: _accent,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _dateLabel(value),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+      ),
+      const SizedBox(height: 7),
+      PrimaryButton(
+        text: _dateLabel(value),
+        height: 48,
+        fontSize: 13,
+        icon: Icons.calendar_today_outlined,
+        iconSize: 17,
+        onPressed: () => _chooseDate(from),
+      ),
+    ],
+  );
+}
 
-  Widget _paymentButton() {
-    return Column(children: [
-      const Text('Formas de pago', style: TextStyle(
-        fontSize: 14, fontWeight: FontWeight.w600)),
+ Widget _paymentButton() {
+  return Column(
+    children: [
+      const Text(
+        'Formas de pago',
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
       const SizedBox(height: 7),
       InkWell(
         onTap: _openPaymentMethods,
@@ -1078,24 +1021,34 @@ void _openBranchMenu(
           key: _paymentMenuKey,
           height: 48,
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: _accent.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: _accent, width: 1.5),
+          decoration: PrimaryButton.decoration(),
+          child: const Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Seleccionar',
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: Color(0xFF329CAF),
+                size: 26,
+              ),
+            ],
           ),
-          child: const Row(children: [
-            Expanded(child: Text('Seleccionar',
-              textAlign: TextAlign.center,
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
-            Icon(Icons.keyboard_arrow_down_rounded, color: _accent, size: 19),
-          ]),
         ),
       ),
-    ]);
-  }
+    ],
+  );
+}
 
- 
 Widget _branchSelector(
   String value,
   List<MapEntry<String, String>> options,
@@ -1105,6 +1058,7 @@ Widget _branchSelector(
       : (options.any((entry) => entry.key == value)
           ? options.firstWhere((entry) => entry.key == value).value
           : (_branchNames[value] ?? 'Sucursal'));
+
   return Column(
     children: [
       const Text(
@@ -1115,242 +1069,36 @@ Widget _branchSelector(
         ),
       ),
       const SizedBox(height: 7),
-      InkWell(
-        onTap: () => _openBranchMenu(value, options),
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          key: _branchMenuKey,
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: _accent.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: _accent,
-              width: 1.5,
-            ),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              const Icon(
-                Icons.keyboard_arrow_down_rounded,
-                color: _accent,
-                size: 19,
-              ),
-            ],
-          ),
-        ),
+      SearchableDropdown(
+        text: label,
+        searchHint: 'Buscar sucursal...',
+        height: 48,
+        width: double.infinity,
+        multiple: false,
+        options: [
+          const MapEntry('', 'Todas'),
+          ...options,
+        ],
+        selectedValues: {value},
+        onChanged: (values) {
+          if (values.isEmpty || !mounted) return;
+          setState(() {
+            _selectedBranch = values.first;
+            _page = 0;
+          });
+        },
       ),
     ],
   );
 }
-
   Widget _compareButton() {
-    return SizedBox(
-      height: 48,
-      child: OutlinedButton.icon(
-        onPressed: _openSalesComparison,
-        label: const FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            'Comparar ventas',
-            maxLines: 1,
-            style: TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
-        style: OutlinedButton.styleFrom(
-          backgroundColor: _accent.withValues(alpha: 0.12),
-          foregroundColor: _dark,
-          side: const BorderSide(
-            color: _accent,
-            width: 1.5,
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _pageButton(
-    String label, {
-    bool selected = false,
-    VoidCallback? onTap,
-  }) {
-    final previous = label == '‹';
-    final arrow = previous || label == '›';
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        width: selected ? 54 : 36,
-        height: 36,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected
-              ? _accent.withValues(alpha: 0.12)
-              : Colors.transparent,
-          border: Border.all(
-            color: selected
-                ? _accent
-                : arrow
-                    ? _borderGrey
-                    : Colors.transparent,
-            width: 1.5,
-          ),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: arrow
-            ? Icon(
-                previous
-                    ? Icons.chevron_left_rounded
-                    : Icons.chevron_right_rounded,
-                color: onTap == null ? Colors.black26 : _dark,
-              )
-            : selected
-                ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.bold))),
-                    const Icon(Icons.keyboard_arrow_down_rounded, color: _accent, size: 16),
-                  ])
-                : Text(
-                label,
-                style: TextStyle(
-                  fontWeight: selected
-                      ? FontWeight.bold
-                      : FontWeight.w500,
-                ),
-              ),
-      ),
-    );
-  }
-
-  Future<void> _selectPage(BuildContext anchor, int pages, int page) async {
-    if (pages == 0) return;
-    final button = anchor.findRenderObject();
-    final overlay = Navigator.of(anchor, rootNavigator: true).overlay?.context.findRenderObject();
-    if (button is! RenderBox || overlay is! RenderBox) return;
-    final position = button.localToGlobal(Offset.zero, ancestor: overlay);
-    final width = (overlay.size.width - 24).clamp(0.0, 210.0).toDouble();
-    final left = position.dx.clamp(12.0, overlay.size.width - width - 12).toDouble();
-    final height = (70.0 + pages * 42.0).clamp(112.0, 300.0).toDouble();
-    final top = (position.dy - height - 6).clamp(12.0, overlay.size.height - height - 12).toDouble();
-    final selected = await showGeneralDialog<int>(
-      context: anchor,
-      useRootNavigator: true,
-      barrierDismissible: true,
-      barrierLabel: 'Cerrar selector de página',
-      barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 100),
-      pageBuilder: (dialogContext, _, _) {
-        String search = '';
-        return Stack(children: [
-          Positioned(left: left, top: top, width: width, height: height,
-            child: Material(
-              color: Colors.white,
-              elevation: 7,
-              shadowColor: Colors.black26,
-              borderRadius: BorderRadius.circular(14),
-              clipBehavior: Clip.antiAlias,
-              child: Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  border: Border.all(color: _accent, width: 1.2),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: StatefulBuilder(builder: (context, update) {
-                  final matches = search.isEmpty ? null : List<int>.generate(pages, (i) => i + 1)
-                      .where((n) => '$n'.contains(search)).toList();
-                  return Column(children: [
-                    SizedBox(height: 40, child: TextField(
-                      keyboardType: TextInputType.number,
-                      cursorColor: _accent,
-                      onChanged: (value) => update(() => search = value.trim()),
-                      decoration: InputDecoration(
-                        hintText: 'Buscar página...',
-                        hintStyle: const TextStyle(fontSize: 13),
-                        prefixIcon: const Icon(Icons.search, color: _accent, size: 19),
-                        contentPadding: EdgeInsets.zero,
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), 
-                        borderSide: const BorderSide(color: _borderGrey)),
-                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), 
-                        borderSide: const BorderSide(color: _accent)),
-                      ),
-                    )),
-                    const SizedBox(height: 4),
-                    Expanded(child: matches != null && matches.isEmpty
-                      ? const Center(child: Text('Sin resultados'))
-                      : ListView.builder(
-                        padding: EdgeInsets.zero,
-                        itemCount: matches?.length ?? pages,
-                        itemBuilder: (context, index) {
-                          final number = matches?[index] ?? index + 1;
-                          final active = number == page + 1;
-                          return InkWell(
-                            onTap: () => Navigator.of(dialogContext, rootNavigator: true).pop(number - 1),
-                            child: SizedBox(height: 42, child: Row(children: [
-                              Icon(active ? Icons.check_circle : Icons.radio_button_unchecked,
-                                color: active ? _accent : _borderGrey, size: 25),
-                              const SizedBox(width: 10),
-                              Text('$number', style: const TextStyle(fontSize: 14)),
-                            ])),
-                          );
-                        },
-                      )),
-                  ]);
-                }),
-              ),
-            ),
-          ),
-        ]);
-      },
-    );
-    if (mounted && selected != null) setState(() => _page = selected);
-  }
-
-  Widget _pagination(int total, int pages, int page, int count) {
-    const maxVisible = 5;
-    final first = (page - 2).clamp(0, pages > maxVisible ? pages - maxVisible : 0).toInt();
-    final last = (first + maxVisible).clamp(0, pages).toInt();
-    void go(int target) => setState(() => _page = target);
-    final summary = Text(
-      total == 0 ? 'Mostrando 0 ventas' : 
-      'Mostrando ${page * _pageSize + 1} - ${page * _pageSize + count} de $total ventas',
-      style: const TextStyle(color: _muted, fontSize: 14),
-    );
-    final controls = Row(mainAxisSize: MainAxisSize.min, children: [
-      _pageButton('‹', onTap: page > 0 ? () => go(page - 1) : null),
-      for (var i = first; i < last; i++)
-        Padding(padding: const EdgeInsets.only(left: 4), child: Builder(builder: (anchor) =>
-          _pageButton('${i + 1}', selected: i == page,
-            onTap: i == page ? () => _selectPage(anchor, pages, page) : () => go(i)))),
-      const SizedBox(width: 4),
-      _pageButton('›', onTap: page + 1 < pages ? () => go(page + 1) : null),
-    ]);
-    return LayoutBuilder(builder: (context, constraints) {
-      if (constraints.maxWidth < 550) {
-        return Column(mainAxisSize: MainAxisSize.min, children: [
-          summary, const SizedBox(height: 8), controls,
-        ]);
-      }
-      return Row(children: [summary, const Spacer(), controls]);
-    });
-  }
+  return PrimaryButton(
+    text: 'Comparar ventas',
+    height: 48,
+    fontSize: 13,
+    onPressed: _openSalesComparison,
+  );
+}
 
   Widget _employeeHistory() {
     final userId = Session.user?.idUser ?? '';
@@ -1386,6 +1134,13 @@ Widget _branchSelector(
       query = query.where('id_cash_closures', isEqualTo: closureId)
           .where('id_users', isEqualTo: Session.user!.idUser)
           .where('id_branch', isEqualTo: closureBranch);
+    } else if (_supervisor) {
+      final branchIds = allowed!.toList();
+      if (branchIds.length == 1) {
+        query = query.where('id_branch', isEqualTo: branchIds.first);
+      } else {
+        query = query.where('id_branch', whereIn: branchIds);
+      }
     }
     if (_from != null) {
       query = query.where('sale_data', isGreaterThanOrEqualTo: Timestamp.fromDate(_from!));
@@ -1479,9 +1234,9 @@ Widget _branchSelector(
             (total, doc) => total + saleTotalCents(doc.data()),
           ) / 100;
         final periodLabel = _employee ? 'de tu caja abierta' : _period == 'Hoy' ? 'de hoy'
-            : _period == 'Esta semana' ? 'de esta semana'
-            : _period == 'Este mes' ? 'de este mes'
-            : _period == 'Este año' ? 'de este año'
+            : _period == 'Semana' ? 'de esta semana'
+            : _period == 'Mes' ? 'de este mes'
+            : _period == 'Año' ? 'de este año'
             : 'del periodo seleccionado';
         final filteredDocs = docs.where((doc) {
           final canceledSale = doc.data()['sale_status'] == false;
@@ -1663,11 +1418,14 @@ Widget _branchSelector(
                     top: 8,
                     bottom: 14,
                   ),
-                  child: _pagination(
-                    filteredDocs.length,
-                    pages,
-                    page,
-                    visible.length,
+                  child: PaginationWidget(
+                    currentPage: page,
+                    totalItems: filteredDocs.length,
+                    itemsPerPage: _pageSize,
+                    itemLabel: 'ventas',
+                    onPageChanged: (page) {
+                      setState(() => _page = page);
+                    },
                   ),
                 ),
               ],
@@ -1867,23 +1625,18 @@ class _BranchPaymentMethodsMenuState extends State<_BranchPaymentMethodsMenu> {
                 final matches = all.where((doc) =>
                     (doc.data()['payment_methods_name'] ?? '').toString().toLowerCase().contains(_query)).toList();
                 return Column(children: [
-                  if (_query.isNotEmpty && !exact)
-                    Padding(padding: const EdgeInsets.only(bottom: 7),
-                      child: SizedBox(width: double.infinity, height: 39,
-                        child: OutlinedButton.icon(
-                          onPressed: _creating ? null : _create,
-                          icon: _creating ? const SizedBox(width: 16, height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: _accent))
-                              : const Icon(Icons.add_rounded, size: 19),
-                          label: Text('Crear "${_search.text.trim()}"',
-                              maxLines: 1, overflow: TextOverflow.ellipsis),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _dark,
-                            backgroundColor: _accent.withValues(alpha: 0.12),
-                            side: const BorderSide(color: _accent, width: 1.5),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-                          ),
-                        ),
+                 if (_query.isNotEmpty && !exact)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 7),
+                      child: PrimaryButton(
+                        text: 'Crear "${_search.text.trim()}"',
+                        width: double.infinity,
+                        height: 39,
+                        fontSize: 13,
+                        icon: Icons.add_rounded,
+                        iconSize: 19,
+                        loading: _creating,
+                        onPressed: _creating ? null : _create,
                       ),
                     ),
                   Expanded(child: matches.isEmpty
@@ -1967,155 +1720,6 @@ class _BranchPaymentMethodsMenuState extends State<_BranchPaymentMethodsMenu> {
     );
   }
 }
-class _BranchSearchMenu extends StatefulWidget {
-  final List<MapEntry<String, String>> entries;
-  final String selected;
-  final ValueChanged<String> onSelect;
-  const _BranchSearchMenu({
-    required this.entries,
-    required this.selected,
-    required this.onSelect,
-  });
-
-  @override
-  State<_BranchSearchMenu> createState() => _BranchSearchMenuState();
-}
-class _BranchSearchMenuState extends State<_BranchSearchMenu> {
-  String _query = '';
-  Widget _circuloSeleccion(bool selected) {
-    return Container(
-      width: 30,
-      height: 30,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: selected ? _accent : Colors.white,
-        border: selected
-            ? null
-            : Border.all(
-                color: const Color(0xFFDADADA),
-                width: 2.5,
-              ),
-      ),
-      child: selected
-          ? const Icon(
-              Icons.check_rounded,
-              color: Colors.white,
-              size: 20,
-            )
-          : null,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final entries = widget.entries.where((entry) {
-      return entry.value.toLowerCase().contains(_query);
-    }).toList();
-    return Padding(
-      padding: const EdgeInsets.all(10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: 46,
-            child: TextField(
-              cursorColor: _accent,
-              onChanged: (value) {
-                setState(() {
-                  _query = value.trim().toLowerCase();
-                });
-              },
-              decoration: InputDecoration(
-                hintText: 'Buscar...',
-                hintStyle: const TextStyle(
-                  fontSize: 13,
-                  color: _muted,
-                ),
-                prefixIcon: const Icon(
-                  Icons.search_rounded,
-                  color: _accent,
-                  size: 21,
-                ),
-                filled: true,
-                fillColor: Colors.white,
-                contentPadding: const EdgeInsets.symmetric(
-                  vertical: 10,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(
-                    color: Color(0xFFE0E0E0),
-                    width: 1.5,
-                  ),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(
-                    color: _accent,
-                    width: 1.5,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: entries.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No se encontraron sucursales.',
-                      style: TextStyle(
-                        color: _muted,
-                        fontSize: 13,
-                      ),
-                    ),
-                  )
-                : ListView.builder(
-                    padding: EdgeInsets.zero,
-                    itemCount: entries.length,
-                    itemBuilder: (context, index) {
-                      final entry = entries[index];
-                      final selected =
-                          entry.key == widget.selected;
-                      return InkWell(
-                        onTap: () => widget.onSelect(entry.key),
-                        borderRadius: BorderRadius.circular(8),
-                        child: SizedBox(
-                          height: 48,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                            ),
-                            child: Row(
-                              children: [
-                                _circuloSeleccion(selected),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    entry.value,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      color: _dark,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _SalesCalendarDialog extends StatefulWidget {
   final DateTime initialDate;
   const _SalesCalendarDialog({required this.initialDate});
@@ -2169,10 +1773,27 @@ class _SalesCalendarDialogState extends State<_SalesCalendarDialog> {
             ),
           ]),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar')),
-            TextButton(onPressed: () => Navigator.pop(context, DateTime(year, month)),
-              child: const Text('Aceptar')),
+            Row(
+              children: [
+                Expanded(
+                  child: CancelButton(
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: PrimaryButton(
+                    text: 'Aceptar',
+                    height: 44,
+                    fontSize: 14,
+                    onPressed: () => Navigator.pop(
+                      context,
+                      DateTime(year, month),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -2184,7 +1805,6 @@ class _SalesCalendarDialogState extends State<_SalesCalendarDialog> {
   Widget build(BuildContext context) {
     final first = DateTime(_visible.year, _visible.month, 1);
     final days = DateTime(_visible.year, _visible.month + 1, 0).day;
-    // Domingo = primera columna, como en la referencia.
     final leading = first.weekday % 7;
     final rows = ((leading + days) / 7).ceil();
     final now = DateTime.now();
@@ -2255,28 +1875,24 @@ class _SalesCalendarDialogState extends State<_SalesCalendarDialog> {
               })),
             )),
             const SizedBox(height: 24),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              OutlinedButton(
-                onPressed: () => Navigator.pop(context),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _red,
-                  side: const BorderSide(color: _red, width: 1.4),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+            Row(
+              children: [
+                Expanded(
+                  child: CancelButton(
+                    onPressed: () => Navigator.pop(context),
+                  ),
                 ),
-                child: const Text('Cancelar', style: TextStyle(fontWeight: FontWeight.w600)),
-              ),
-              const SizedBox(width: 12),
-              OutlinedButton(
-                onPressed: () => Navigator.pop(context, _selected),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _dark,
-                  backgroundColor: _accent.withValues(alpha: 0.13),
-                  side: const BorderSide(color: _accent, width: 1.5),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: PrimaryButton(
+                    text: 'Aceptar',
+                    height: 44,
+                    fontSize: 14,
+                    onPressed: () => Navigator.pop(context, _selected),
+                  ),
                 ),
-                child: const Text('Aceptar', style: TextStyle(fontWeight: FontWeight.w600)),
-              ),
-            ]),
+              ],
+            ),
           ]),
         ),
       ),

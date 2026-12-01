@@ -6,8 +6,9 @@ import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/user_services.dart';
 import '../../widgets/app_header.dart';
-import '../../widgets/save.dart';
+import '../../widgets/primary_button.dart';
 import '../../widgets/cancel.dart';
+import '../../widgets/searchable_dropdown.dart';
 
 const Color _green = Color(0xFF0F6B1F);
 const Color _borderGrey = Color(0xFFBDBDBD);
@@ -15,7 +16,6 @@ const Color _teal = Color(0xFF63B7C4);
 const Color _textDark = Color(0xFF212121);
 const Color _hintGrey = Color(0xFF9E9E9E);
 const Color _mutedGrey = Color(0xFF757575);
-const Color _cancel = Color(0xFFFF5722);
 const Color _disabledFill = Color(0xFFF7F8F9);
 class CapitalizarPalabrasFormatter extends TextInputFormatter {
   const CapitalizarPalabrasFormatter();
@@ -72,8 +72,6 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
   bool _cargando = true;
   bool _guardando = false;
   bool _verPassword = false;
-  bool _rolAbierto = false;
-  bool _sucursalAbierta = false;
   String? _errorMessage;
   String? _successMessage;
   Timer? _messageTimer;
@@ -102,34 +100,6 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
   if (_esSupervisor && _esEmpleadoActual) return true;
   return false;
 }
-
-  ButtonStyle get _cancelStyle => OutlinedButton.styleFrom(
-        foregroundColor: _cancel,
-        backgroundColor: Colors.white,
-        side: const BorderSide(color: _cancel, width: 1.5),
-        minimumSize: const Size(0, 48),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-        textStyle: const TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
-        ),
-      );
-
-  ButtonStyle get _acceptStyle => OutlinedButton.styleFrom(
-        foregroundColor: Colors.black,
-        backgroundColor: _teal.withValues(alpha: 0.12),
-        side: const BorderSide(color: _teal, width: 1.5),
-        minimumSize: const Size(0, 48),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-        textStyle: const TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
-        ),
-      );
 
   @override
   void initState() {
@@ -393,8 +363,6 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
       sucursales = [..._sucursalesOriginales];
       passwordController.clear();
       _verPassword = false;
-      _rolAbierto = false;
-      _sucursalAbierta = false;
       _editando = false;
       _errorMessage = null;
       _successMessage = null;
@@ -465,32 +433,31 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                 ),
                 const SizedBox(height: 24),
                 Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () =>
-                            Navigator.of(dialogContext).pop(false),
-                        style: _cancelStyle,
-                        child: const Text('Cancelar'),
+                    children: [
+                      Expanded(
+                        child: CancelButton(
+                          onPressed: () =>
+                              Navigator.of(dialogContext).pop(false),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () =>
-                            Navigator.of(dialogContext).pop(true),
-                        style: _acceptStyle,
-                        child: const Text('Aceptar'),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: PrimaryButton(
+                          text: 'Aceptar',
+                          height: 44,
+                          fontSize: 14,
+                          onPressed: () =>
+                              Navigator.of(dialogContext).pop(true),
+                        ),
                       ),
-                    ),
+                    ],
+                  ),
                   ],
                 ),
-              ],
             ),
           ),
         ),
-      ),
-    );
+      );
 
     return result == true;
   }
@@ -646,8 +613,6 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
       setState(() {
         _guardando = false;
         _verPassword = false;
-        _rolAbierto = false;
-        _sucursalAbierta = false;
         _editando = false;
       });
       _showSuccess('Usuario actualizado correctamente.');
@@ -844,282 +809,110 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
     );
   }
 
-  Widget _selectorBase({
-    required String titulo,
-    required Widget cabecera,
-    required bool abierto,
-    required bool habilitado,
-    required VoidCallback onToggle,
-    required Widget lista,
-  }) {
-    final abiertoReal = abierto && habilitado;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          titulo,
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w500,
-            color: _textDark,
-          ),
-        ),
-        const SizedBox(height: 9),
-        InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: habilitado ? onToggle : null,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(
-              horizontal: 18,
-              vertical: 14,
-            ),
-            decoration: BoxDecoration(
-              color: habilitado ? Colors.white : _disabledFill,
-              border: Border.all(
-                color: abiertoReal ? _teal : _borderGrey,
-                width: abiertoReal ? 1.6 : 1,
-              ),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              children: [
-                Expanded(child: cabecera),
-                if (habilitado)
-                  Icon(
-                    abiertoReal
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    color: abiertoReal ? _teal : _hintGrey,
-                  ),
-              ],
-            ),
-          ),
-        ),
-        if (abiertoReal) ...[
-          const SizedBox(height: 6),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAFCFC),
-              border: Border.all(color: _borderGrey),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: lista,
-          ),
-        ],
-      ],
-    );
+Widget _campoRol() {
+  if (!_mostrarCampoRol) {
+    return const SizedBox.shrink();
   }
-
-  Widget _opcion({
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-    bool multi = false,
-  }) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: selected ? _teal : const Color(0xFFE2E8E8),
-          width: selected ? 1.5 : 1,
-        ),
-      ),
-      child: ListTile(
-        dense: true,
-        minLeadingWidth: 0,
-        leading: multi
-            ? Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: selected ? _teal : Colors.white,
-                  border: selected
-                      ? null
-                      : Border.all(
-                          color: _borderGrey,
-                          width: 2.5,
-                        ),
-                ),
-                child: selected
-                    ? const Icon(
-                        Icons.check_rounded,
-                        size: 18,
-                        color: Colors.white,
-                      )
-                    : null,
-              )
-            : null,
-        title: Text(
-          label,
-          style: const TextStyle(color: _textDark),
-        ),
-        trailing: multi
-            ? null
-            : (selected
-                ? const Icon(
-                    Icons.check_circle_rounded,
-                    color: _teal,
-                  )
-                : const Icon(
-                    Icons.chevron_right_rounded,
-                    color: _hintGrey,
-                  )),
-        onTap: onTap,
-      ),
-    );
-  }
-
-  Widget _campoRol() {
-    if (!_mostrarCampoRol) {
-      return const SizedBox.shrink();
-    }
-    final habilitado = _editando && !_guardando;
-    return _selectorBase(
-      titulo: 'Rol',
-      abierto: _rolAbierto,
-      habilitado: habilitado,
-      onToggle: () {
-        setState(() {
-          _rolAbierto = !_rolAbierto;
-        });
-      },
-      cabecera: Text(
-        rol,
-        style: const TextStyle(
+  final habilitado = _editando && !_guardando;
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        'Rol',
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
           color: _textDark,
-          fontSize: 14,
         ),
       ),
-      lista: Column(
-        children: [
-          for (final r in const [
-            'Administrador',
-            'Supervisor',
-            'Empleado',
-          ])
-            _opcion(
-              label: r,
-              selected: rol == r,
-              onTap: () {
-                setState(() {
-                  rol = r;
-                  sucursales = [];
-                  _sucursalAbierta = false;
-                  _rolAbierto = false;
-                });
-                _clearMessages();
-              },
-            ),
+      const SizedBox(height: 9),
+      SearchableDropdown(
+        inline: true, 
+        text: rol,
+        searchHint: 'Buscar rol...',
+        height: 52,
+        width: double.infinity,
+        multiple: false,
+        enabled: habilitado,
+        showSearch: false,
+        options: const [
+          MapEntry('Administrador', 'Administrador'),
+          MapEntry('Supervisor', 'Supervisor'),
+          MapEntry('Empleado', 'Empleado'),
         ],
+        selectedValues: {rol},
+        onChanged: (values) {
+          if (!habilitado || values.isEmpty) return;
+          setState(() {
+            rol = values.first;
+            sucursales = [];
+          });
+          _clearMessages();
+        },
       ),
-    );
-  }
+    ],
+  );
+}
 
-  Widget _campoSucursales() {
-    if (!_mostrarCampoSucursales) {
-      return const SizedBox.shrink();
-    }
-    final habilitado = _editando &&
-        !_guardando &&
-        !_esPropio &&
-        rol != 'Administrador';
-    final nombresDisponibles = todasLasSucursales;
-    return _selectorBase(
-      titulo: 'Sucursales',
-      abierto: _sucursalAbierta,
-      habilitado: habilitado,
-      onToggle: () {
-        setState(() {
-          _sucursalAbierta = !_sucursalAbierta;
-        });
-      },
-      cabecera: rol == 'Administrador'
-          ? const Text(
-              'Acceso a todas las sucursales (sin asignación)',
-              style: TextStyle(
-                color: _textDark,
-                fontSize: 14,
-              ),
-            )
-          : sucursales.isEmpty
-              ? const Text(
-                  'Sin sucursales asignadas',
-                  style: TextStyle(
-                    color: _hintGrey,
-                    fontSize: 14,
-                  ),
-                )
-              : Wrap(
-                  spacing: 6,
-                  runSpacing: 5,
-                  children: [
-                    for (final sucursal in sucursales)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _teal.withValues(alpha: 0.12),
-                          border: Border.all(color: _teal),
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                        child: Text(
-                          sucursal,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: _textDark,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-      lista: nombresDisponibles.isEmpty
-          ? Padding(
-              padding: const EdgeInsets.all(14),
-              child: Text(
-                _esSupervisor
-                    ? 'No tienes sucursales activas asignadas.'
-                    : 'No hay sucursales registradas.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: _hintGrey),
-              ),
-            )
-          : Column(
-              children: [
-                for (final sucursal in nombresDisponibles)
-                  _opcion(
-                    label: sucursal,
-                    multi: true,
-                    selected: sucursales.contains(sucursal),
-                    onTap: () {
-                      setState(() {
-                        final nuevas = rol == 'Empleado'
-                            ? <String>[]
-                            : [...sucursales];
-                        if (nuevas.contains(sucursal)) {
-                          nuevas.remove(sucursal);
-                        } else {
-                          nuevas.add(sucursal);
-                        }
-                        sucursales = nuevas;
-                        if (rol == 'Empleado') {
-                          _sucursalAbierta = false;
-                        }
-                      });
-                      _clearMessages();
-                    },
-                  ),
-              ],
-            ),
-    );
+Widget _campoSucursales() {
+  if (!_mostrarCampoSucursales) {
+    return const SizedBox.shrink();
   }
+  final habilitado = _editando &&
+      !_guardando &&
+      !_esPropio &&
+      rol != 'Administrador';
+  final nombresDisponibles = todasLasSucursales;
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        'Sucursales',
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
+          color: _textDark,
+        ),
+      ),
+      const SizedBox(height: 9),
+      SearchableDropdown(
+        inline: true,
+        text: sucursales.isEmpty
+            ? 'Sin sucursales asignadas'
+            : sucursales.join(', '),
+        searchHint: 'Buscar sucursal...',
+        height: 52,
+        width: double.infinity,
+        multiple: rol == 'Supervisor',
+        enabled: habilitado,
+        options: nombresDisponibles.map(
+          (nombre) => MapEntry(nombre, nombre),
+        ).toList(),
+        selectedValues: sucursales.toSet(),
+        onChanged: (values) {
+          if (!habilitado) return;
+          setState(() {
+            sucursales = values.toList();
+          });
+          _clearMessages();
+        },
+      ),
+      if (habilitado && nombresDisponibles.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            _esSupervisor
+                ? 'No tienes sucursales activas asignadas.'
+                : 'No hay sucursales registradas.',
+            style: const TextStyle(
+              color: _hintGrey,
+              fontSize: 13,
+            ),
+          ),
+        ),
+    ],
+  );
+}
 
   Widget _campoNombre() => _campo(
     titulo: 'Nombre',
@@ -1271,35 +1064,16 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                           height: 1,
                         ),
                         const SizedBox(height: 24),
-                        if (!_editando && _puedeEditarCampos)
+                      if (!_editando && _puedeEditarCampos)
                           Center(
-                            child: SizedBox(
+                            child: PrimaryButton(
+                              text: 'Editar usuario',
+                              icon: Icons.edit_outlined,
+                              iconSize: 19,
+                              fontSize: 15,
                               width: esMovil ? double.infinity : 420,
                               height: 52,
-                              child: OutlinedButton.icon(
-                                onPressed: _editar,
-                                icon: const Icon(
-                                  Icons.edit_outlined,
-                                  size: 19,
-                                ),
-                                label: const Text('Editar usuario'),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: _textDark,
-                                  backgroundColor:
-                                      const Color(0xFFEAF7F9),
-                                  side: const BorderSide(
-                                    color: _teal,
-                                    width: 1.6,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  textStyle: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
+                              onPressed: _editar,
                             ),
                           ),
                         if (_editando) ...[
@@ -1329,7 +1103,10 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                               children: [
                                 SizedBox(
                                   height: 50,
-                                  child: GuardarButton(
+                                  child: PrimaryButton(
+                                    text: 'Guardar',
+                                    height: 50,
+                                    fontSize: 14,
                                     onPressed: _guardando ? null : _guardar,
                                   ),
                                 ),
@@ -1353,14 +1130,17 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                                     onPressed: _guardando ? null : _cancelar,
                                   ),
                                 ),
-                                const SizedBox(width: 16),
-                                SizedBox(
-                                  width: 200,
-                                  height: 50,
-                                  child: GuardarButton(
-                                    onPressed: _guardando ? null : _guardar,
+                               const SizedBox(width: 16),
+                                  SizedBox(
+                                    width: 200,
+                                    height: 50,
+                                    child: PrimaryButton(
+                                      text: 'Guardar',
+                                      height: 50,
+                                      fontSize: 14,
+                                      onPressed: _guardando ? null : _guardar,
+                                    ),
                                   ),
-                                ),
                               ],
                             ),
                         ],

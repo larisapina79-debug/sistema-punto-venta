@@ -84,14 +84,20 @@ class OrderService {
       throw StateError('El anticipo no es válido.');
     }
     return {
-      ...data,
-      'products': products,
-      'total_order': total,
-      'paid_amount': round2(paid),
-      'balance_due': round2((total - paid).clamp(0.0, total).toDouble()),
-      'total_discount': round2(products.fold<double>(
-        0, (sum, item) => sum + toDouble(item['discount_amount']))),
-    };
+    ...data,
+    'products': products,
+    'total_order': total,
+    'paid_amount': round2(paid),
+    'balance_due': round2((total - paid).clamp(0.0, total).toDouble()),
+    'payment_status': round2(total - paid) <= 0.009
+        ? 'pagado'
+        : 'pendiente',
+    'total_discount': round2(products.fold<double>(
+      0,
+      (acumulado, item) =>
+          acumulado + toDouble(item['discount_amount']),
+    )),
+  };
   }
 
   Stream<List<Map<String, dynamic>>> watchOrders() {
@@ -166,9 +172,25 @@ class OrderService {
         .toList();
   }
 
-  Future<List<Map<String, dynamic>>> getProductsForBranch(
+    Future<List<Map<String, dynamic>>> getProductsForBranch(
     String branchId,
   ) async {
+    final branch = await _db
+        .collection('branches')
+        .doc(branchId)
+        .get();
+    if (!branch.exists) return [];
+    final branchData = branch.data() ?? <String, dynamic>{};
+    String referenceId(dynamic value) {
+      if (value is DocumentReference) return value.id;
+      return value?.toString().trim() ?? '';
+    }
+    final disabledCategories = (
+      branchData['disabled_categories'] as List? ?? []
+    ).map(referenceId).toSet();
+    final disabledSaleTypes = (
+      branchData['disabled_sale_types'] as List? ?? []
+    ).map(referenceId).toSet();
     final inventory = await _db
         .collection('inventory')
         .where('id_branches', isEqualTo: branchId)
@@ -177,20 +199,59 @@ class OrderService {
     for (final doc in inventory.docs) {
       final data = doc.data();
       if (data['inventory_status'] == false) continue;
-      final productId = (data['id_products'] ?? '').toString().trim();
-      if (productId.isNotEmpty) productIds.add(productId);
+      final productId = referenceId(data['id_products']);
+      if (productId.isNotEmpty) {
+        productIds.add(productId);
+      }
     }
     if (productIds.isEmpty) return [];
     final products = await _db.collection('products').get();
-    final list = products.docs
-        .where((doc) => productIds.contains(doc.id) &&
-            doc.data()['status_product'] != false)
-        .map((doc) => <String, dynamic>{'id': doc.id, ...doc.data()})
-        .toList()
-      ..sort((a, b) => (a['name_product'] ?? '')
+    final list = <Map<String, dynamic>>[];
+    for (final doc in products.docs) {
+      final data = doc.data();
+      if (!productIds.contains(doc.id)) continue;
+      if (data['status_product'] == false) continue;
+      final categoryId = referenceId(data['id_categories']);
+      if (disabledCategories.contains(categoryId)) continue;
+      final rawTypes = data['sale_types'];
+      final saleTypes = <Map<String, dynamic>>[];
+      if (rawTypes is List && rawTypes.isNotEmpty) {
+        for (final raw in rawTypes.whereType<Map>()) {
+          final type = Map<String, dynamic>.from(raw);
+          final typeId = referenceId(type['id_type']);
+          if (type['status'] == false) continue;
+          if (disabledSaleTypes.contains(typeId)) continue;
+          saleTypes.add(type);
+        }
+      } else {
+        if (!disabledSaleTypes.contains('unidad')) {
+          saleTypes.add({
+            'id_type': 'unidad',
+            'name_type': data['base_unit'] ?? 'Unidad',
+            'price': toDouble(data['prince']),
+            'allows_decimal': true,
+            'units_per_sale': 1,
+            'status': true,
+          });
+        }
+      }
+      if (saleTypes.isEmpty) continue;
+      list.add({
+        ...data,
+        'id': doc.id,
+        'sale_types': saleTypes,
+      });
+    }
+    list.sort(
+      (a, b) => (a['name_product'] ?? '')
           .toString()
           .toLowerCase()
-          .compareTo((b['name_product'] ?? '').toString().toLowerCase()));
+          .compareTo(
+            (b['name_product'] ?? '')
+                .toString()
+                .toLowerCase(),
+          ),
+    );
     return list;
   }
 }

@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../services/branch_service.dart';
-import '../../widgets/save.dart';
+import '../../widgets/primary_button.dart';
 import '../../widgets/cancel.dart';
 
 const Color _red = Color(0xFFF4512A);
@@ -47,22 +47,6 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
-  ButtonStyle get _cancelStyle => OutlinedButton.styleFrom(
-        foregroundColor: _red,
-        backgroundColor: Colors.white,
-        side: const BorderSide(color: _red, width: 1.5),
-        minimumSize: const Size(0, 48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-      );
-  ButtonStyle get _acceptStyle => OutlinedButton.styleFrom(
-        foregroundColor: Colors.black,
-        backgroundColor: _teal.withValues(alpha: 0.12),
-        side: const BorderSide(color: _teal, width: 1.5),
-        minimumSize: const Size(0, 48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-      );
   @override
   void initState() {
     super.initState();
@@ -187,21 +171,22 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 24),
-                Row(
+                 Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(false),
-                        style: _cancelStyle,
-                        child: const Text('Cancelar'),
+                      child: CancelButton(
+                        onPressed: () =>
+                            Navigator.of(dialogContext).pop(false),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(true),
-                        style: _acceptStyle,
-                        child: const Text('Aceptar'),
+                      child: PrimaryButton(
+                        text: 'Aceptar',
+                        height: 44,
+                        fontSize: 14,
+                        onPressed: () =>
+                            Navigator.of(dialogContext).pop(true),
                       ),
                     ),
                   ],
@@ -862,96 +847,69 @@ Widget _campoLogo() {
                     _formularioMovil()
                   else
                     _formularioDesktop(),
-                  if (!_editando) ...[
-                    const SizedBox(height: 20),
-                    Center(
-                      child: SizedBox(
-                        width: 150,
-                        height: 46,
-                        child: OutlinedButton.icon(
-                          onPressed: _editar,
-                          icon: const Icon(
-                            Icons.edit_outlined,
-                            size: 18,
-                          ),
-                          label: const Text('Editar'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor:
-                                const Color(0xFF212121),
-                            backgroundColor:
-                                const Color(0xFFEAF7F9),
-                            side: const BorderSide(
-                              color: _accent,
-                              width: 1.6,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius:
-                                  BorderRadius.circular(14),
-                            ),
-                            textStyle: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
+                 if (!_editando) ...[
+                  const SizedBox(height: 20),
+                  Center(
+                    child: PrimaryButton(
+                      text: 'Editar',
+                      width: 150,
+                      height: 46,
+                      fontSize: 14,
+                      icon: Icons.edit_outlined,
+                      iconSize: 18,
+                      onPressed: _editar,
+                    ),
+                  ),
+                ],
+                if (_editando) ...[
+                  const SizedBox(height: 24),
+                  const Divider(
+                    color: Color(0xFFEEEEEE),
+                    height: 1,
+                  ),
+                  const SizedBox(height: 20),
+                  if (esMovil)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        PrimaryButton(
+                          text: 'Guardar',
+                          height: 44,
+                          fontSize: 14,
+                          onPressed: _guardar,
                         ),
-                      ),
+                        const SizedBox(height: 10),
+                        CancelButton(
+                          width: double.infinity,
+                          onPressed: _cancelar,
+                        ),
+                      ],
+                    )
+                  else
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        CancelButton(
+                          width: 150,
+                          onPressed: _cancelar,
+                        ),
+                        const SizedBox(width: 12),
+                        PrimaryButton(
+                          text: 'Guardar',
+                          width: 150,
+                          height: 44,
+                          fontSize: 14,
+                          onPressed: _guardar,
+                        ),
+                      ],
                     ),
-                  ],
-                  if (_editando) ...[
-                    const SizedBox(height: 24),
-                    const Divider(
-                      color: Color(0xFFEEEEEE),
-                      height: 1,
-                    ),
-                    const SizedBox(height: 20),
-                    if (esMovil)
-                      Column(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(
-                            height: 44,
-                            child: GuardarButton(
-                              onPressed: _guardar,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          SizedBox(
-                            height: 44,
-                            child: CancelButton(
-                              onPressed: _cancelar,
-                            ),
-                          ),
-                        ],
-                      )
-                    else
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          SizedBox(
-                            width: 150,
-                            height: 44,
-                            child: CancelButton(
-                              onPressed: _cancelar,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          SizedBox(
-                            width: 150,
-                            height: 44,
-                            child: GuardarButton(
-                              onPressed: _guardar,
-                            ),
-                          ),
-                        ],
-                      ),
                   ],
                 ],
               ),
             ),
-    );
-  }
-}
+          );
+        }
+      }
 class _BordeDiscontinuo extends CustomPainter {
   final Color color;
   final double radio;

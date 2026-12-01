@@ -80,8 +80,8 @@ class SaleService {
     return '';
   }
   static bool paymentMethodActive(Map<String, dynamic>? data) =>
-      data?['payment_methods_satatus'] == true ||
-      data?['payment_methods_status'] == true;
+      data != null &&
+      (data['payment_methods_status'] ?? data['payment_methods_satatus']) != false;
   Stream<QuerySnapshot<Map<String, dynamic>>> paymentMethods() =>
       db.collection('payment_methods').snapshots();
   Stream<QuerySnapshot<Map<String, dynamic>>> sales() =>
@@ -111,7 +111,7 @@ class SaleService {
     if (exists) throw StateError('La forma de pago ya existe.');
     await db.collection('payment_methods').add({
       'payment_methods_name': clean,
-      'payment_methods_satatus': true,
+      'payment_methods_status': true,
     });
   }
   Future<String> registerSale({
@@ -261,6 +261,23 @@ class SaleService {
       final requested = <String, double>{};
       final userSnap = await tx.get(userRef);
       final closureSnap = await tx.get(closureRef);
+      final branchSnap = await tx.get(
+        db.collection('branches').doc(branch),
+      );
+      final branchData = branchSnap.data();
+      if (!branchSnap.exists ||
+          branchData == null ||
+          branchData['branch_status'] == false) {
+        throw StateError('La sucursal no está activa.');
+      }
+      final disabledCategories =
+          branchIds(branchData['disabled_categories']);
+      final disabledSaleTypes =
+          branchIds(branchData['disabled_sale_types']);
+      final enabledPaymentMethods =
+          branchIds(branchData['enabled_payment_methods']);
+      final disabledPaymentMethods =
+          branchIds(branchData['disabled_payment_methods']);
       final productSnaps =
           <String, DocumentSnapshot<Map<String, dynamic>>>{};
       for (final entry in productRefs.entries) {
@@ -309,11 +326,15 @@ class SaleService {
       for (final payment in payments) {
         final methodId = idOf(payment['id_payment_methods']);
         final snap = methodSnaps[methodId];
-        if (snap == null ||
-            !snap.exists ||
-            !paymentMethodActive(snap.data())) {
-          throw StateError('Una forma de pago ya no está activa.');
-        }
+       if (snap == null ||
+        !snap.exists ||
+        !(enabledPaymentMethods.contains(methodId) ||
+            (paymentMethodActive(snap.data()) &&
+                !disabledPaymentMethods.contains(methodId)))) {
+      throw StateError(
+        'Una forma de pago no está activa en esta sucursal.',
+      );
+    }
         final name =
             '${snap.data()?['payment_methods_name'] ?? ''}'
                 .trim()
@@ -339,8 +360,36 @@ class SaleService {
           throw StateError('Un producto ya no está disponible.');
         }
         final product = snap.data()!;
+        final categoryId = idOf(product['id_categories']);
+        if (categoryId.isEmpty ||
+            disabledCategories.contains(categoryId)) {
+          throw StateError(
+            'La categoría de ${product['name_product']} '
+            'no está disponible en esta sucursal.',
+          );
+        }
+        final categorySnap = await tx.get(
+          db.collection('categories').doc(categoryId),
+        );
+        if (!categorySnap.exists ||
+            categorySnap.data()?['status_category'] == false) {
+          throw StateError('La categoría está desactivada.');
+        }
         final quantity = number(item['quantity_product']);
         final typeId = idOf(item['id_type']);
+        if (typeId.isEmpty ||
+            disabledSaleTypes.contains(typeId)) {
+          throw StateError(
+            'La forma de venta no está activa en esta sucursal.',
+          );
+        }
+        final typeSnap = await tx.get(
+          db.collection('product_types').doc(typeId),
+        );
+        if (!typeSnap.exists ||
+            typeSnap.data()?['status_type'] == false) {
+          throw StateError('La forma de venta está desactivada.');
+        }
         final rawTypes = product['sale_types'];
         Map<String, dynamic>? selectedType;
         if (rawTypes is List) {
@@ -354,28 +403,21 @@ class SaleService {
             }
           }
         }
-        final hasActiveTypes = rawTypes is List &&
-            rawTypes.any(
-              (e) => e is Map && e['status'] != false,
-            );
-        if (hasActiveTypes && selectedType == null) {
+        if (selectedType == null) {
           throw StateError(
             'Selecciona una forma de venta válida para '
             '${product['name_product']}.',
           );
         }
-        final units = selectedType == null
-            ? 1.0
-            : number(selectedType['units_per_sale'] ?? 1);
-        final price = selectedType == null
-            ? number(product['prince'] ?? product['price'])
-            : number(selectedType['price']);
-        if (!units.isFinite || units <= 0 ||
-            !price.isFinite || price < 0) {
+        final units = number(selectedType['units_per_sale'] ?? 1);
+        final price = number(selectedType['price']);
+        if (!units.isFinite ||
+            units <= 0 ||
+            !price.isFinite ||
+            price < 0) {
           throw StateError('Precio o equivalencia inválidos.');
         }
-        if (selectedType != null &&
-            selectedType['allows_decimal'] != true &&
+        if (selectedType['allows_decimal'] != true &&
             (quantity - quantity.round()).abs() > 0.000001) {
           throw StateError(
             'Esta forma de venta no permite cantidades decimales.',
@@ -388,7 +430,11 @@ class SaleService {
           );
         }
         final gross = roundMoney(price * quantity);
-        final discount = promotionDiscount(selectedType?['promotion'], quantity, price);
+        final discount = promotionDiscount(
+          selectedType['promotion'],
+          quantity,
+          price,
+        );
         final net = roundMoney(gross - discount);
         if ((number(item['discount_amount']) - discount).abs() > 0.009) {
           throw StateError('La promoción cambió. Actualiza la venta.');
@@ -405,9 +451,9 @@ class SaleService {
           'discount_amount': discount,
           'subtotal_product': net,
           'promotion_applied': discount > 0,
-          if (discount > 0) 'promotion': selectedType?['promotion'],
+          if (discount > 0) 'promotion': selectedType['promotion'],
           'id_type': typeId,
-          'name_type': selectedType?['name_type'] ??
+          'name_type': selectedType['name_type'] ??
               product['base_unit'] ??
               'Unidad',
           'units_per_sale': units,
@@ -432,7 +478,9 @@ class SaleService {
               idOf(data['id_products']) == entry.key;
         }).toList();
         if (valid.isEmpty) {
-          throw StateError('El producto no tiene inventario activo en esta sucursal.');
+          throw StateError(
+            'El producto no tiene inventario activo en esta sucursal.',
+          );
         }
         valid.sort((a, b) => a.id.compareTo(b.id));
         for (final snap in valid) {
@@ -440,35 +488,49 @@ class SaleService {
             throw StateError('Hay existencias inválidas.');
           }
         }
-        double balance = valid.fold<double>(0, (total, snap) =>
-           total + number(snap.data()?['stock']));
+        double balance = valid.fold<double>(
+          0,
+          (total, snap) => total + number(snap.data()?['stock']),
+        );
         for (final item in savedItems) {
-          if (item['id_products'] != entry.key) continue;
+          if (item['id_products'] != entry.key) {
+            continue;
+          }
           item['stock_before_sale'] = balance;
-          balance -= number(item['quantity_product']) * number(item['units_per_sale']);
+          balance -= number(item['quantity_product']) *
+              number(item['units_per_sale']);
           item['stock_after_sale'] = balance;
           item['negative_inventory'] = balance < -0.000001;
-          if (item['negative_inventory'] == true) negativeInventory = true;
+          if (item['negative_inventory'] == true) {
+            negativeInventory = true;
+          }
         }
         double remaining = entry.value;
         for (final snap in valid) {
-          if (remaining <= 0.000001) break;
+          if (remaining <= 0.000001) {
+            break;
+          }
           final current = number(snap.data()?['stock']);
-          if (current <= 0) continue;
+          if (current <= 0) {
+            continue;
+          }
           final deducted = current < remaining ? current : remaining;
           updates[snap.reference] = current - deducted;
           remaining -= deducted;
         }
         if (remaining > 0.000001) {
           final ref = valid.first.reference;
-          final current = updates[ref] ?? number(valid.first.data()?['stock']);
+          final current =
+              updates[ref] ?? number(valid.first.data()?['stock']);
           updates[ref] = current - remaining;
         }
       }
       for (final entry in updates.entries) {
         final value = entry.value;
         tx.update(entry.key, {
-          'stock': value == value.roundToDouble() ? value.toInt() : value,
+          'stock': value == value.roundToDouble()
+              ? value.toInt()
+              : value,
         });
       }
       final savedPayments = payments.map((payment) {
@@ -492,8 +554,12 @@ class SaleService {
         'sale_data': FieldValue.serverTimestamp(),
         'sale_status': true,
         'total_sale': roundMoney(verifiedTotal),
-        'total_discount': roundMoney(savedItems.fold<double>
-        (0, (total, item)  => total + number(item['discount_amount']))),
+        'total_discount': roundMoney(
+          savedItems.fold<double>(
+            0,
+            (total, item) => total + number(item['discount_amount']),
+          ),
+        ),
         'cash_received': cashHandedOver,
         'change': changeGiven,
       });
@@ -501,3 +567,4 @@ class SaleService {
     return saleRef.id;
   }
 }
+

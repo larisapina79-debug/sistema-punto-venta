@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/primary_button.dart';
+import '../../widgets/cancel.dart';
+import '../../widgets/searchable_dropdown.dart';
 import 'ticket_order_screen.dart';
 import 'dart:async';
 
@@ -14,34 +16,6 @@ const Color _textDark = Color(0xFF212121);
 const Color _muted = Color(0xFF757575);
 const Color _border = Color(0xFFBDBDBD);
 const Color _fieldBg = Color(0xFFF7F8F9);
-
-final ButtonStyle _cancelStyle = OutlinedButton.styleFrom(
-  foregroundColor: _red,
-  backgroundColor: Colors.white,
-  side: const BorderSide(color: _red, width: 1.5),
-  minimumSize: const Size(0, 48),
-  shape: RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(12),
-  ),
-  textStyle: const TextStyle(
-    fontSize: 15,
-    fontWeight: FontWeight.w600,
-  ),
-);
-
-final ButtonStyle _acceptStyle = OutlinedButton.styleFrom(
-  foregroundColor: Colors.black,
-  backgroundColor: _teal.withValues(alpha: 0.12),
-  side: const BorderSide(color: _teal, width: 1.5),
-  minimumSize: const Size(0, 48),
-  shape: RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(12),
-  ),
-  textStyle: const TextStyle(
-    fontSize: 15,
-    fontWeight: FontWeight.w600,
-  ),
-);
 
 class OrderDetailScreen extends StatefulWidget {
   final String orderId;
@@ -61,14 +35,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   final ScrollController _scrollController = ScrollController();
   final List<Map<String, dynamic>> _selectedPayments = [];
   final List<Map<String, dynamic>> _availablePaymentMethods = [];
-  final TextEditingController _paymentMethodSearchController =
-      TextEditingController();
   bool _loading = true;
   bool _saving = false;
   bool _registeringPayment = false;
-  bool _showPaymentMethods = false;
   bool _loadingPaymentMethods = true;
-  String _paymentMethodQuery = '';
   String _currentUserName = '';
   Map<String, dynamic> _order = {};
   String _resolvedBranchName = '';
@@ -359,7 +329,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   void initState() {
     super.initState();
     _loadOrder();
-    _loadPaymentMethods();
     _loadCurrentUserName();
   }
 
@@ -376,7 +345,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   void dispose() {
     _alertTimer?.cancel();
     _scrollController.dispose();
-    _paymentMethodSearchController.dispose();
     for (final payment in _selectedPayments) {
       (payment['controller'] as TextEditingController).dispose();
     }
@@ -514,46 +482,77 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
   }
 
-  Future<void> _loadPaymentMethods() async {
-    try {
-      final snapshot = await _db.collection('payment_methods').get();
-      final methods = snapshot.docs.map((doc) {
-        final data = Map<String, dynamic>.from(doc.data());
-        return <String, dynamic>{
-          ...data,
-          'id_payment_methods':
-              (data['id_payment_methods'] ?? doc.id).toString(),
-          '_doc_id': doc.id,
-          'payment_methods_name':
-              (data['payment_methods_name'] ?? '').toString().trim(),
-        };
-      }).where((method) {
-        return (method['payment_methods_name'] as String).isNotEmpty;
-      }).toList()
-        ..sort((a, b) {
-          return (a['payment_methods_name'] as String)
-              .toLowerCase()
-              .compareTo(
-                (b['payment_methods_name'] as String).toLowerCase(),
-              );
-        });
-      if (!mounted) return;
-      setState(() {
-        _availablePaymentMethods
-          ..clear()
-          ..addAll(methods);
-        _loadingPaymentMethods = false;
-      });
-    } catch (e) {
-      debugPrint('Error al cargar formas de pago: $e');
-      if (!mounted) return;
-      setState(() => _loadingPaymentMethods = false);
-      _message(
-        'No se pudieron cargar las formas de pago.',
-        isError: true,
-      );
+ Future<void> _loadPaymentMethods() async {
+  try {
+    final branchValue = _order['id_branches'];
+    final branchId = branchValue is DocumentReference
+        ? branchValue.id
+        : branchValue is Map
+            ? _text(branchValue['id_branches'] ?? branchValue['id'])
+            : _text(branchValue);
+    if (branchId.isEmpty) {
+      throw StateError('Sucursal no identificada.');
     }
+    final branch =
+        await _db.collection('branches').doc(branchId).get();
+    if (!branch.exists) {
+      throw StateError('Sucursal no encontrada.');
+    }
+    final branchData = branch.data() ?? <String, dynamic>{};
+    Set<String> ids(dynamic raw) => raw is List
+        ? raw.map((value) {
+            return value is DocumentReference
+                ? value.id
+                : _text(value);
+          }).toSet()
+        : <String>{};
+    final enabled = ids(branchData['enabled_payment_methods']);
+    final disabled = ids(branchData['disabled_payment_methods']);
+    final snapshot = await _db.collection('payment_methods').get();
+    final methods = snapshot.docs.where((doc) {
+      final active = doc.data()['payment_methods_status'] != false;
+      return enabled.contains(doc.id) ||
+          (active && !disabled.contains(doc.id));
+    }).map((doc) {
+      final data = Map<String, dynamic>.from(doc.data());
+      return <String, dynamic>{
+        ...data,
+        'id_payment_methods':
+            (data['id_payment_methods'] ?? doc.id).toString(),
+        '_doc_id': doc.id,
+        'payment_methods_name':
+            (data['payment_methods_name'] ?? '').toString().trim(),
+      };
+    }).where((method) {
+      return (method['payment_methods_name'] as String).isNotEmpty;
+    }).toList()
+      ..sort((a, b) {
+        return (a['payment_methods_name'] as String)
+            .toLowerCase()
+            .compareTo(
+              (b['payment_methods_name'] as String).toLowerCase(),
+            );
+      });
+    if (!mounted) return;
+    setState(() {
+      _availablePaymentMethods
+        ..clear()
+        ..addAll(methods);
+      _loadingPaymentMethods = false;
+    });
+  } catch (e) {
+    debugPrint('Error al cargar formas de pago: $e');
+    if (!mounted) return;
+    setState(() {
+      _availablePaymentMethods.clear();
+      _loadingPaymentMethods = false;
+    });
+    _message(
+      'No se pudieron cargar las formas de pago.',
+      isError: true,
+    );
   }
+}
 
   Future<void> _loadOrder() async {
     try {
@@ -575,6 +574,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         _loading = false;
       });
       await _resolveBranchName(data['id_branches']);
+      await _loadPaymentMethods();
     } catch (e) {
       debugPrint('Error al cargar pedido: $e');
       if (!mounted) return;
@@ -611,8 +611,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           text: '0.00',
         ),
       });
-      _paymentMethodQuery = '';
-      _paymentMethodSearchController.clear();
     });
   }
 
@@ -645,156 +643,49 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }).toList();
   }
 
-  Widget _paymentMethodSelector() {
-    final filteredMethods = _availablePaymentMethods.where((method) {
-      final name = (method['payment_methods_name'] ?? '')
-          .toString()
-          .trim()
-          .toLowerCase();
-      return name.contains(_paymentMethodQuery);
-    }).toList();
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFFFAFCFC),
-        border: Border.all(color: _border),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        children: [
-          ListTile(
-            title: const Text(
-              'Seleccionar forma de pago',
-              style: TextStyle(
-                color: _textDark,
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
-              ),
-            ),
-            subtitle: Text(
-              _selectedPayments.isEmpty
-                  ? 'Selecciona una o varias formas de pago'
-                  : '${_selectedPayments.length} forma(s) agregada(s)',
-              style: const TextStyle(
-                color: _teal,
-                fontSize: 13,
-              ),
-            ),
-            trailing: Icon(
-              _showPaymentMethods
-                  ? Icons.keyboard_arrow_up_rounded
-                  : Icons.keyboard_arrow_down_rounded,
-              color: _teal,
-            ),
-            onTap: _registeringPayment
-                ? null
-                : () {
-                    setState(() {
-                      _showPaymentMethods = !_showPaymentMethods;
-                      if (!_showPaymentMethods) {
-                        _paymentMethodQuery = '';
-                        _paymentMethodSearchController.clear();
-                      }
-                    });
-                  },
-          ),
-          if (_showPaymentMethods) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-              child: TextField(
-                controller: _paymentMethodSearchController,
-                enabled: !_registeringPayment,
-                onChanged: (value) {
-                  setState(() {
-                    _paymentMethodQuery = value.trim().toLowerCase();
-                  });
-                },
-                decoration: InputDecoration(
-                  hintText: 'Buscar forma de pago...',
-                  prefixIcon: const Icon(Icons.search, color: _teal),
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: _border),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: _teal, width: 1.5),
-                  ),
-                ),
-              ),
-            ),
-            if (_loadingPaymentMethods)
-              const Padding(
-                padding: EdgeInsets.all(18),
-                child: Center(
-                  child: CircularProgressIndicator(color: _teal),
-                ),
-              )
-            else if (filteredMethods.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text(
-                  'No hay formas de pago registradas que coincidan.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: _muted),
-                ),
-              )
-            else
-              ...filteredMethods.map((method) {
-                final id = method['id_payment_methods'].toString();
-                final name = method['payment_methods_name'].toString();
-                final selected = _selectedPayments.any(
-                  (payment) => payment['id'].toString() == id,
-                );
-                return ListTile(
-                  minLeadingWidth: 0,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
-                  leading: Container(
-                    width: 27,
-                    height: 27,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: selected ? _teal : Colors.white,
-                      border: selected
-                          ? null
-                          : Border.all(
-                              color: _border,
-                              width: 2.7,
-                            ),
-                    ),
-                    child: selected
-                        ? const Icon(
-                            Icons.check_rounded,
-                            size: 20,
-                            color: Colors.white,
-                          )
-                        : null,
-                  ),
-                  title: Text(
-                    name,
-                    style: const TextStyle(
-                      color: _textDark,
-                      fontSize: 15,
-                    ),
-                  ),
-                  onTap: _registeringPayment
-                      ? null
-                      : () => _togglePaymentMethod(id),
-                );
-              }),
-            const SizedBox(height: 8),
-          ],
-        ],
-      ),
-    );
-  }
+ Widget _paymentMethodSelector() {
+  return SearchableDropdown(
+    inline: true,
+    text: _loadingPaymentMethods
+        ? 'Cargando formas de pago...'
+        : _selectedPayments.isEmpty
+            ? 'Seleccionar forma de pago'
+            : '${_selectedPayments.length} forma(s) agregada(s)',
+    searchHint: 'Buscar forma de pago...',
+    height: 52,
+    width: double.infinity,
+    multiple: true,
+    enabled: !_registeringPayment &&
+        !_loadingPaymentMethods &&
+        !_isClosed,
+    options: _availablePaymentMethods.map((method) {
+      return MapEntry(
+        method['id_payment_methods'].toString(),
+        method['payment_methods_name'].toString(),
+      );
+    }).toList(),
+    selectedValues: _selectedPayments
+        .map((payment) => payment['id'].toString())
+        .toSet(),
+    onChanged: (values) {
+      if (!mounted || _registeringPayment) return;
+      for (int i = _selectedPayments.length - 1; i >= 0; i--) {
+        if (!values.contains(
+          _selectedPayments[i]['id'].toString(),
+        )) {
+          _removePaymentMethod(i);
+        }
+      }
+      for (final id in values) {
+        if (!_selectedPayments.any(
+          (payment) => payment['id'].toString() == id,
+        )) {
+          _togglePaymentMethod(id);
+        }
+      }
+    },
+  );
+}
 
   Future<void> _registerPayment() async {
     if (_registeringPayment || !_esEmpleado) return;
@@ -916,13 +807,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       final oldControllers = _selectedPayments
           .map((payment) => payment['controller'] as TextEditingController)
           .toList();
-      setState(() {
+            setState(() {
         _selectedPayments.clear();
-        _showPaymentMethods = false;
-        _paymentMethodQuery = '';
-        _paymentMethodSearchController.clear();
       });
-      // Se liberan después de que los TextField salgan del árbol.
+
       WidgetsBinding.instance.addPostFrameCallback((_) {
         for (final c in oldControllers) {
           c.dispose();
@@ -980,48 +868,43 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(
-                height: 350,
-                child: Theme(
-                  data: Theme.of(dialogContext).copyWith(
-                    colorScheme: Theme.of(dialogContext).colorScheme.copyWith(
-                          primary: _teal,
-                          onPrimary: _textDark,
-                          surface: Colors.white,
-                          onSurface: _textDark,
-                        ),
-                  ),
-                  child: CalendarDatePicker(
-                    initialDate: start,
-                    firstDate: first,
-                    lastDate: last,
-                    onDateChanged: (date) {
-                      selection = date;
-                    },
-                  ),
+              Theme(
+                data: Theme.of(context).copyWith(
+                  colorScheme: Theme.of(context).colorScheme.copyWith(
+                        primary: _teal,
+                        onPrimary: Colors.white,
+                        surface: Colors.white,
+                        onSurface: _textDark,
+                      ),
+                ),
+                child: CalendarDatePicker(
+                  initialDate: start,
+                  firstDate: first,
+                  lastDate: last,
+                  onDateChanged: (date) => selection = normalize(date),
                 ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                child: Row(
+                child: 
+                Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton(
+                      child: CancelButton(
                         onPressed: () {
                           Navigator.of(dialogContext).pop();
                         },
-                        style: _cancelStyle,
-                        child: const Text('Cancelar'),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: OutlinedButton(
+                      child: PrimaryButton(
+                        text: 'Aceptar',
+                        height: 44,
+                        fontSize: 14,
                         onPressed: () {
                           Navigator.of(dialogContext).pop(selection);
                         },
-                        style: _acceptStyle,
-                        child: const Text('Aceptar'),
                       ),
                     ),
                   ],
@@ -1546,7 +1429,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Quitar forma de pago',
+                      tooltip: '',
                       onPressed: _registeringPayment
                           ? null
                           : () => _removePaymentMethod(index),
@@ -1697,7 +1580,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   Widget _paymentSection() {
     final balance = _balance;
-    final hasBalance = balance > 0.009 && !_isClosed;
+    final hasBalance = balance > 0.009 && !_isClosed && !_isFullyPaid;
     final initialPayments = _initialPayments;
     final initialAmount = _number(
       _order['initial_payment_amount'] ??
@@ -1787,6 +1670,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             _paymentBreakdown('ANTICIPO', advanceAmount, initialPayments),
             const SizedBox(height: 10),
           ],
+          if (_number(_order['initial_change']) > 0)
+            _detailRow('Cambio entregado', _money(_order['initial_change']),
+                valueColor: const Color(0xFF1565C0)),
           if (hasLaterPayments && _isFullyPaid) ...[
             _paymentBreakdown(
               'LIQUIDACIÓN',
@@ -2105,30 +1991,28 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                 ],
                               ),
                             const SizedBox(height: 24),
-                            Center(
-                              child: SizedBox(
-                                width: mobile ? double.infinity : 320,
-                                height: 52,
+                           Center(
                                 child: PrimaryButton(
                                   text: 'Imprimir ticket',
-                                  onPressed: () => OrderTicket.show(
+                                  width: mobile ? double.infinity : 320,
+                                  height: 52,
+                                  onPressed: () => OrderTicket.printNow(
                                     context,
                                     orderId: widget.orderId,
                                     order: _order,
                                   ),
                                 ),
                               ),
-                            ),
                             const SizedBox(height: 26),
                           ],
                         ),
                       ),
                     ),
                   ),
-      ),
-    );
-  }
-}
+                ),
+              );
+            }
+          }
 
 class _TimeWheelDialog extends StatefulWidget {
   const _TimeWheelDialog({required this.initial});
@@ -2276,26 +2160,26 @@ class _TimeWheelDialogState extends State<_TimeWheelDialog> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: Row(
+              child: 
+             Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton(
-                      style: _cancelStyle,
+                    child: CancelButton(
                       onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Cancelar'),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: OutlinedButton(
-                      style: _acceptStyle,
+                    child: PrimaryButton(
+                      text: 'Aceptar',
+                      height: 44,
+                      fontSize: 14,
                       onPressed: () => Navigator.of(context).pop(
                         TimeOfDay(
                           hour: (_hour % 12) + (_period == 1 ? 12 : 0),
                           minute: _minute,
                         ),
                       ),
-                      child: const Text('Aceptar'),
                     ),
                   ),
                 ],

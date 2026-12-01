@@ -135,8 +135,12 @@ class CashClosureService {
   Future<Map<String, dynamic>> calculateSalesSummary(String idClosure) async {
     final closure = await getCashClosureById(idClosure);
     if (closure == null) throw Exception('No se encontró la caja.');
-    final snapshot = await _sales.where('id_cash_closures', isEqualTo: idClosure.trim())
-    .where('sale_status', isEqualTo: true).get();
+    final snapshot = await _sales
+    .where('id_branch', isEqualTo: closure.idBranch)
+    .where('id_users', isEqualTo: closure.idUsers)
+    .where('id_cash_closures', isEqualTo: idClosure.trim())
+    .where('sale_status', isEqualTo: true)
+    .get();
     final totals = <String, double>{};
     final saleDetails = <String, List<double>>{};
     final catalog = await _db.collection('payment_methods').get();
@@ -173,7 +177,11 @@ class CashClosureService {
     final now = closure.closingDate ?? DateTime.now();
     final day = DateTime(now.year, now.month, now.day);
     final next = DateTime(now.year, now.month, now.day + 1);
-    final daily = await _sales.where('id_branch', isEqualTo: closure.idBranch).get();
+   final daily = await _sales
+    .where('id_branch', isEqualTo: closure.idBranch)
+    .where('id_users', isEqualTo: closure.idUsers)
+    .where('sale_status', isEqualTo: true)
+    .get();
     double dailyTotal = 0;
     for (final doc in daily.docs) {
       final data = doc.data();
@@ -263,7 +271,9 @@ class CashClosureService {
       }
       return subtotal;
     }
-    final snapshot = await _orders.get();
+   final snapshot = await _orders
+    .where('id_branches', isEqualTo: branchId)
+    .get();
     for (final doc in snapshot.docs) {
       final order = doc.data();
       final branchValue = order['id_branches'];

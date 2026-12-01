@@ -11,24 +11,13 @@ import 'sale_history_screen.dart';
 import '../products/product_screen.dart';
 import 'ticket_sale_screen.dart';
 import '../../widgets/cancel.dart';
+import '../../widgets/primary_button.dart';
+import '../../widgets/pagination.dart';
+import '../../widgets/searchable_dropdown.dart';
 
 const Color _accent = Color(0xFF63B7C4);
 const Color _pale = Color(0xFFEAF5F7);
-
-final ButtonStyle _saleAcceptStyle = OutlinedButton.styleFrom(
-  foregroundColor: Colors.black,
-  backgroundColor: _accent.withValues(alpha: 0.12),
-  side: const BorderSide(color: _accent, width: 1.5),
-  minimumSize: const Size(0, 48),
-  shape: RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(12),
-  ),
-  textStyle: const TextStyle(
-    fontSize: 15,
-    fontWeight: FontWeight.w600,
-  ),
-);
-
+const _blueStat = Color(0xFF1565C0);
 class _SaleThousandsFormatter extends TextInputFormatter {
   const _SaleThousandsFormatter();
   @override
@@ -90,8 +79,6 @@ class _SaveScreenState extends State<SaveScreen> {
   String _realProductId(String key) =>
       _cartProductIds[key] ?? key.split('|').first;
 
-  final GlobalKey _categoryKey = GlobalKey();
-  final GlobalKey _typeKey = GlobalKey();
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _products = [];
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _inventory = [];
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _branches = [];
@@ -104,7 +91,7 @@ class _SaveScreenState extends State<SaveScreen> {
   StreamSubscription? _productTypesSub;
   String _search = '';
   int _productPage = 0;
-  static const int _productsPerPage = 12;
+  static const int _productsPerPage = 25;
   String? _selectedBranch;
   String? _selectedCategory;
   String? _selectedType;
@@ -169,31 +156,74 @@ class _SaveScreenState extends State<SaveScreen> {
     }
     return 'Sin categoría';
   }
-  bool _categoryActive(String id) {
-    for (final doc in _categories) {
-      if (doc.id == id) {
-        return doc.data()['status_category'] == true;
-      }
+  bool _disabledInBranch(String field, String id, String branchId) {
+    for (final doc in _branches) {
+      if (doc.id != branchId) continue;
+      final raw = doc.data()[field];
+      return raw is List && raw.any((value) => _id(value) == id);
     }
-    return false;
-  }
-  bool _typeActive(String id) {
-    for (final doc in _productTypes) {
-      if (doc.id == id) {
-        return doc.data()['status_type'] == true;
-      }
-    }
-    return false;
+    return true;
   }
 
-  List<Map<String, dynamic>> _saleTypes(Map<String, dynamic> product) {
+  bool _categoryActive(String id, {String? branchId}) {
+    if (!_categories.any((doc) =>
+       doc.id == id && doc.data()['status_category'] != false)) {
+        return false;
+      }
+    final branch = branchId ?? _selectedBranch;
+    final branches = branch == null ? _permittedBranches : {branch};
+    return branches.any((idBranch) =>
+        _permittedBranches.contains(idBranch) &&
+        !_disabledInBranch('disabled_categories', id, idBranch));
+  }
+
+  bool _typeActive(String id, {String? branchId}) {
+    if (!_productTypes.any((doc) =>
+       doc.id == id && doc.data()['status_type'] != false)) {
+          return false;
+        }
+    final branch = branchId ?? _selectedBranch;
+    final branches = branch == null ? _permittedBranches : {branch};
+    return branches.any((idBranch) =>
+        _permittedBranches.contains(idBranch) &&
+        !_disabledInBranch('disabled_sale_types', id, idBranch));
+  }
+
+  List<Map<String, dynamic>> _saleTypes(Map<String, dynamic> product, {
+    String? productId,
+    String? branchId,
+  }) {
     final raw = product['sale_types'];
     if (raw is! List) return [];
-    return raw
-        .whereType<Map>()
+    final branch = branchId ?? _selectedBranch;
+    final branches = branch == null ? _permittedBranches : {branch};
+    final categoryId = _id(product['id_categories']);
+    final eligible = branches.where((idBranch) =>
+        _categoryActive(categoryId, branchId: idBranch) &&
+        (productId == null || _inventory.any((doc) {
+          final data = doc.data();
+          return data['inventory_status'] == true &&
+              _id(data['id_products']) == productId &&
+              _id(data['id_branches']) == idBranch;
+        }))).toSet();
+    return raw.whereType<Map>()
         .map((item) => Map<String, dynamic>.from(item))
-        .where((item) => item['status'] != false)
+        .where((item) => item['status'] != false && eligible.any(
+            (idBranch) => _typeActive(_id(item['id_type']), branchId: idBranch)))
         .toList();
+  }
+
+  bool _cartLineAvailable(String key, {String? branchId}) {
+    final productId = _realProductId(key);
+    final typeId = _id(_cartTypes[key]?['id_type']);
+    for (final doc in _products) {
+      if (doc.id != productId) continue;
+      final data = doc.data();
+      return data['status_product'] != false &&
+          _saleTypes(data, productId: productId, branchId: branchId)
+              .any((type) => _id(type['id_type']) == typeId);
+    }
+    return false;
   }
 
   Map<String, dynamic> _typeFor(
@@ -201,8 +231,13 @@ class _SaveScreenState extends State<SaveScreen> {
     Map<String, dynamic> product,
   ) {
     if (_cartTypes.containsKey(productId)) return _cartTypes[productId]!;
-    if (_chosenTypes.containsKey(productId)) return _chosenTypes[productId]!;
-    final types = _saleTypes(product);
+    final types = _saleTypes(product, productId: productId);
+    final chosen = _chosenTypes[productId];
+    if (chosen != null) {
+      for (final type in types) {
+        if (_id(type['id_type']) == _id(chosen['id_type'])) return type;
+      }
+    }
     return types.isEmpty ? {} : types.first;
   }
 
@@ -281,6 +316,17 @@ class _SaveScreenState extends State<SaveScreen> {
     return SaleService.roundMoney(total);
   }
 
+  void _resetUnavailableFilters() {
+    if (_selectedCategory != null && !_categoryActive(_selectedCategory!)) {
+      _selectedCategory = null;
+      _productPage = 0;
+    }
+    if (_selectedType != null && !_typeActive(_selectedType!)) {
+      _selectedType = null;
+      _productPage = 0;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -330,15 +376,16 @@ class _SaveScreenState extends State<SaveScreen> {
           _selectedBranch = null;
           _clearCart();
         }
+        _resetUnavailableFilters();
       });
     });
     _categoriesSub = db.collection('categories').snapshots().listen((snapshot) {
-      if (mounted) setState(() => _categories = snapshot.docs);
+      if (mounted) setState(() { _categories = snapshot.docs; _resetUnavailableFilters(); });
     });
     _productTypesSub =
         db.collection('product_types').snapshots().listen((snapshot) {
       if (!mounted) return;
-      setState(() => _productTypes = snapshot.docs);
+      setState(() { _productTypes = snapshot.docs; _resetUnavailableFilters(); });
     });
   }
 
@@ -432,7 +479,22 @@ class _SaveScreenState extends State<SaveScreen> {
       _message('Producto no disponible en esta sucursal.');
       return;
     }
-    final saleType = type ?? _typeFor(id, product);
+    final index = _products.indexWhere((doc) => doc.id == id);
+    if (index < 0 || _products[index].data()['status_product'] == false) {
+      _message('Producto desactivado.');
+      return;
+    }
+    final current = _products[index].data();
+    final available = _saleTypes(current, productId: id);
+    final requested = type ?? _typeFor(id, current);
+    final typeIndex = available.indexWhere(
+      (item) => _id(item['id_type']) == _id(requested['id_type']),
+    );
+    if (typeIndex < 0) {
+      _message('Categoría o forma de venta no disponible en esta sucursal.');
+      return;
+    }
+    final saleType = available[typeIndex];
     final key = _cartKey(id, saleType);
     final units = _number(saleType['units_per_sale'] ?? 1);
     final required = (_cart[key] ?? 0) + 1;
@@ -673,110 +735,75 @@ class _SaveScreenState extends State<SaveScreen> {
     );
   }
 
-  Widget _filterButton(GlobalKey key, String title, VoidCallback onPressed) {
-    return InkWell(
-      onTap: onPressed,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        key: key,
-        height: 56,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(
-          color: _pale,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: _accent, width: 1.5),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.black,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const Icon(
-              Icons.keyboard_arrow_down_rounded,
-              color: Color(0xFF329CAF),
-              size: 26,
-            ),
-          ],
-        ),
-      ),
-    );
+ List<Widget> _filterItems() {
+  final categoryIds = <String>{};
+  final typeNames = <String, String>{};
+  for (final doc in _categories) {
+    if (_categoryActive(doc.id)) categoryIds.add(doc.id);
+  }
+  for (final doc in _productTypes) {
+    if (_typeActive(doc.id)) {
+      typeNames[doc.id] = '${doc.data()['name_type'] ?? doc.id}';
+    }
   }
 
-  List<Widget> _filterItems() {
-    final categoryIds = <String>{};
-    final typeNames = <String, String>{};
-    for (final doc in _products) {
-      if (!_visibleProductIds.contains(doc.id)) continue;
-      final data = doc.data();
-      if (data['status_product'] == false) continue;
-      final categoryId = _id(data['id_categories']);
-      if (categoryId.isNotEmpty && _categoryActive(categoryId)) {
-        categoryIds.add(categoryId);
-      }
-      for (final type in _saleTypes(data)) {
-        final typeId = _id(type['id_type']);
-        if (typeId.isNotEmpty && _typeActive(typeId)) {
-          typeNames[typeId] = '${type['name_type'] ?? typeId}';
-        }
-      }
-    }
-    final categoryChoices = <MapEntry<String, String>>[
-      const MapEntry('', 'Todas'),
-      ...categoryIds.map(
-        (id) => MapEntry(id, _categoryName(id)),
-      ),
-    ];
-    final typeChoices = <MapEntry<String, String>>[
-      const MapEntry('', 'Todas'),
-      ...typeNames.entries,
-    ];
-    return <Widget>[
-      _filterButton(
-        _categoryKey,
-        _selectedCategory == null || !categoryIds.contains(_selectedCategory)
-            ? 'Categoría'
-            : _categoryName(_selectedCategory!),
-        () async {
-          final selected = await _menu(
-            _categoryKey,
-            categoryChoices,
-            categoryIds.contains(_selectedCategory) ? _selectedCategory : null,
-          );
-          if (selected == null || !mounted) return;
-          setState(() {
-            _selectedCategory = selected.isEmpty ? null : selected;
-            _productPage = 0;
-          });
-        },
-      ),
-      _filterButton(
-        _typeKey,
-        _selectedType == null || !typeNames.containsKey(_selectedType)
-            ? 'Formas de venta'
-            : typeNames[_selectedType]!,
-        () async {
-          final selected = await _menu(
-            _typeKey,
-            typeChoices,
-            typeNames.containsKey(_selectedType) ? _selectedType : null,
-          );
-          if (selected == null || !mounted) return;
-          setState(() {
-            _selectedType = selected.isEmpty ? null : selected;
-            _productPage = 0;
-          });
-        },
-      ),
-    ];
-  }
+  final categoryChoices = <MapEntry<String, String>>[
+    const MapEntry('', 'Todas'),
+    ...categoryIds.map(
+      (id) => MapEntry(id, _categoryName(id)),
+    ),
+  ];
+  final typeChoices = <MapEntry<String, String>>[
+    const MapEntry('', 'Todas'),
+    ...typeNames.entries,
+  ];
+  final selectedCategory = categoryIds.contains(_selectedCategory)
+      ? _selectedCategory
+      : null;
+  final selectedType = typeNames.containsKey(_selectedType)
+      ? _selectedType
+      : null;
+  return <Widget>[
+    SearchableDropdown(
+      text: selectedCategory == null
+          ? 'Categoría'
+          : _categoryName(selectedCategory),
+      searchHint: 'Buscar categoría...',
+      height: 56,
+      width: double.infinity,
+      multiple: false,
+      options: categoryChoices,
+      selectedValues: {selectedCategory ?? ''},
+      onChanged: (values) {
+        if (values.isEmpty || !mounted) return;
+        setState(() {
+          final value = values.first;
+          _selectedCategory = value.isEmpty ? null : value;
+          _productPage = 0;
+        });
+      },
+    ),
+    SearchableDropdown(
+      text: selectedType == null
+          ? 'Formas de venta'
+          : typeNames[selectedType]!,
+      searchHint: 'Buscar forma de venta...',
+      height: 56,
+      width: double.infinity,
+      multiple: false,
+      options: typeChoices,
+      selectedValues: {selectedType ?? ''},
+      onChanged: (values) {
+        if (values.isEmpty || !mounted) return;
+        setState(() {
+          final value = values.first;
+          _selectedType = value.isEmpty ? null : value;
+          _productPage = 0;
+        });
+      },
+    ),
+  ];
+}
 
   Set<String> get _lowStockProductIds {
     final ids = <String>{};
@@ -859,7 +886,7 @@ class _SaveScreenState extends State<SaveScreen> {
   Widget _productCard(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data();
     final stock = _stock(doc.id).clamp(0.0, double.infinity).toDouble();
-    final types = _saleTypes(data);
+    final types = _saleTypes(data, productId: doc.id);
     final selected = _typeFor(doc.id, data);
     final selectedIndex = types.indexWhere(
       (t) => _id(t['id_type']) == _id(selected['id_type']),
@@ -1120,6 +1147,8 @@ class _SaveScreenState extends State<SaveScreen> {
       final data = doc.data();
       if (data['status_product'] == false) return false;
       if (!visibleIds.contains(doc.id)) return false;
+      final types = _saleTypes(data, productId: doc.id);
+      if (types.isEmpty) return false;
       if (_selectedCategory != null &&
           _categoryActive(_selectedCategory!) &&
           _id(data['id_categories']) != _selectedCategory) {
@@ -1127,7 +1156,7 @@ class _SaveScreenState extends State<SaveScreen> {
       }
       if (_selectedType != null &&
           _typeActive(_selectedType!) &&
-          !_saleTypes(data).any(
+          !types.any(
             (type) => _id(type['id_type']) == _selectedType,
           )) {
         return false;
@@ -1143,7 +1172,8 @@ class _SaveScreenState extends State<SaveScreen> {
               .contains(search);
     }).toList();
     final sold = _soldQuantities();
-    if (_search.trim().isEmpty) {
+    if (_search.trim().isEmpty && _selectedCategory == null &&
+        _selectedType == null) {
       filtered.removeWhere((doc) => (sold[doc.id] ?? 0) <= 0);
     }
     filtered.sort((a, b) {
@@ -1156,78 +1186,6 @@ class _SaveScreenState extends State<SaveScreen> {
     return filtered;
   }
 
-  Widget _pageButton(
-    String label,
-    int? page, {
-    bool selected = false,
-    int pages = 1,
-    IconData? icon,
-  }) {
-    return Builder(
-      builder: (anchor) => SizedBox(
-        height: 35,
-        child: OutlinedButton(
-          onPressed: page == null
-              ? null
-              : () async {
-                  if (!selected) {
-                    setState(() => _productPage = page);
-                    return;
-                  }
-                  final choice = await _menu(
-                    null,
-                    List.generate(
-                      pages,
-                      (i) => MapEntry('$i', '${i + 1}'),
-                    ),
-                    '$page',
-                    anchor: anchor,
-                    pageStyle: true,
-                  );
-                  if (choice != null && mounted) {
-                    setState(() => _productPage = int.parse(choice));
-                  }
-                },
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            minimumSize: const Size(34, 35),
-            backgroundColor: selected ? _pale : Colors.white,
-            foregroundColor: Colors.black87,
-            side: BorderSide(
-              color: selected
-                  ? _accent
-                  : icon != null
-                      ? const Color(0xFFDDDDDD)
-                      : Colors.transparent,
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(9),
-            ),
-          ),
-          child: icon != null
-              ? Icon(icon, size: 19)
-              : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (selected)
-                      const Icon(
-                        Icons.keyboard_arrow_up_rounded,
-                        color: _accent,
-                        size: 16,
-                      ),
-                  ],
-                ),
-        ),
-      ),
-    );
-  }
 
   Widget _catalog() {
     if (_loading) {
@@ -1301,84 +1259,50 @@ class _SaveScreenState extends State<SaveScreen> {
     );
   }
 
-  Widget _catalogPagination() {
-    final filtered = _filteredProducts();
-    final pages = (filtered.length / _productsPerPage).ceil();
-    if (_loading || pages == 0) return const SizedBox.shrink();
-    final current = _productPage.clamp(0, pages - 1).toInt();
-    final start = current * _productsPerPage;
-    final end = (start + _productsPerPage).clamp(0, filtered.length).toInt();
-    final firstPage =
-        (current - 2).clamp(0, (pages - 5).clamp(0, pages).toInt()).toInt();
-    return SafeArea(
-      top: false,
-      child: Container(
-        color: Colors.white,
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-        child: Center(
-          heightFactor: 1,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1100),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth >= 1050
-                    ? (constraints.maxWidth - 14) / 2
-                    : constraints.maxWidth;
-                return Align(
-                  alignment: Alignment.centerLeft,
-                  heightFactor: 1,
-                  child: SizedBox(
-                    width: width,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Wrap(
-                          alignment: WrapAlignment.center,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 6,
-                          runSpacing: 8,
-                          children: [
-                            _pageButton(
-                              '',
-                              current > 0 ? current - 1 : null,
-                              icon: Icons.chevron_left,
-                            ),
-                            for (int i = firstPage;
-                                i < pages && i < firstPage + 5;
-                                i++)
-                              _pageButton(
-                                '${i + 1}',
-                                i,
-                                selected: i == current,
-                                pages: pages,
-                              ),
-                            _pageButton(
-                              '',
-                              current < pages - 1 ? current + 1 : null,
-                              icon: Icons.chevron_right,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '${start + 1}–$end de ${filtered.length} productos',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.blueGrey,
-                          ),
-                        ),
-                      ],
-                    ),
+ Widget _catalogPagination() {
+  final filtered = _filteredProducts();
+  final pages = (filtered.length / _productsPerPage).ceil();
+  if (_loading || pages == 0) {
+    return const SizedBox.shrink();
+  }
+  final current = _productPage.clamp(0, pages - 1).toInt();
+  return SafeArea(
+    top: false,
+    child: Container(
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1100),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth >= 1050
+                  ? (constraints.maxWidth - 14) / 2
+                  : constraints.maxWidth;
+              return Align(
+                alignment: Alignment.centerLeft,
+                heightFactor: 1,
+                child: SizedBox(
+                  width: width,
+                  child: PaginationWidget(
+                    currentPage: current,
+                    totalItems: filtered.length,
+                    itemsPerPage: _productsPerPage,
+                    itemLabel: 'productos',
+                    onPageChanged: (page) {
+                      setState(() => _productPage = page);
+                    },
                   ),
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 
   Widget _quantityButton(IconData icon, VoidCallback? action) => SizedBox(
         width: 36,
@@ -1445,6 +1369,10 @@ class _SaveScreenState extends State<SaveScreen> {
     final productId = _realProductId(id);
     if (!_visibleProductIds.contains(productId)) {
       _message('Producto no disponible en esta sucursal.');
+      return;
+    }
+    if (!_cartLineAvailable(id)) {
+      _message('Categoría o forma de venta desactivada.');
       return;
     }
     double required = result * _units(id, _cartProducts[id]!);
@@ -1993,50 +1921,31 @@ class _SaveScreenState extends State<SaveScreen> {
     );
   }
 
-  Widget _actionButton(String title, IconData icon, VoidCallback? onPressed) {
-    return SizedBox(
-      height: 52,
-      child: OutlinedButton.icon(
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          backgroundColor: _pale,
-          foregroundColor: Colors.black,
-          side: const BorderSide(color: _accent, width: 1.5),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        icon: Icon(icon, color: _accent),
-        label: Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-      ),
-    );
-  }
+Widget _actionButton(
+  String title,
+  IconData icon,
+  VoidCallback? onPressed,
+) {
+  return PrimaryButton(
+    text: title,
+    icon: icon,
+    iconSize: 20,
+    fontSize: 14,
+    height: 52,
+    onPressed: onPressed,
+  );
+}
 
-  Widget _cancelActionButton() {
-    return SizedBox(
-      height: 52,
-      child: OutlinedButton(
-        onPressed: _cart.isEmpty || _busy ? null : _cancelSale,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: const Color(0xFFFF5722),
-          backgroundColor: Colors.white,
-          disabledForegroundColor: const Color(0xFFFF5722),
-          side: const BorderSide(color: Color(0xFFFF5722), width: 1.5),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(15),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-        ),
-        child: const Text(
-          'Cancelar',
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
-      ),
-    );
-  }
+ Widget _cancelActionButton() {
+  return SizedBox(
+    height: 52,
+    child: CancelButton(
+      onPressed: _cart.isEmpty || _busy
+          ? null
+          : _cancelSale,
+    ),
+  );
+}
 
   Future<void> _cancelSale() async {
     if (_cart.isEmpty) return;
@@ -2092,17 +2001,20 @@ class _SaveScreenState extends State<SaveScreen> {
                 const SizedBox(height: 24),
                 Row(
                   children: [
-                   Expanded(
+                    Expanded(
                       child: CancelButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(false),
+                        onPressed: () =>
+                            Navigator.of(dialogContext).pop(false),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(true),
-                        style: _saleAcceptStyle,
-                        child: const Text('Aceptar'),
+                      child: PrimaryButton(
+                        text: 'Aceptar',
+                        height: 44,
+                        fontSize: 14,
+                        onPressed: () =>
+                            Navigator.of(dialogContext).pop(true),
                       ),
                     ),
                   ],
@@ -2129,6 +2041,10 @@ class _SaveScreenState extends State<SaveScreen> {
       return;
     }
     final targetBranch = branchId;
+    if (_cart.keys.any((key) => !_cartLineAvailable(key, branchId: targetBranch))) {
+      _message('Retira los productos o formas de venta desactivados en esta sucursal.');
+      return;
+    }
     final requiredByProduct = <String, double>{};
     for (final entry in _cart.entries) {
       if (entry.value <= 0) continue;
@@ -2146,11 +2062,15 @@ class _SaveScreenState extends State<SaveScreen> {
     setState(() => _busy = true);
     final Map<String, dynamic>? paymentResult;
     try {
-      paymentResult = await _paymentDialog();
+      paymentResult = await _paymentDialog(targetBranch);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
     if (paymentResult == null || !mounted) return;
+    if (_cart.keys.any((key) => !_cartLineAvailable(key, branchId: targetBranch))) {
+      _message('La disponibilidad cambió. Revisa los productos de la venta.');
+      return;
+    }
     final showTicket = paymentResult['show_ticket'] == true;
     final payments = (paymentResult['payments'] as List)
         .map((e) => Map<String, dynamic>.from(e as Map))
@@ -2201,15 +2121,22 @@ class _SaveScreenState extends State<SaveScreen> {
     }
   }
 
-  Future<Map<String, dynamic>?> _paymentDialog() async {
-    final snapshot =
-        await FirebaseFirestore.instance.collection('payment_methods').get();
+  Future<Map<String, dynamic>?> _paymentDialog(String branchId) async {
+    final db = FirebaseFirestore.instance;
+    final branch = await db.collection('branches').doc(branchId).get();
+    final data = branch.data();
     if (!mounted) return null;
-    final methods = snapshot.docs.where((doc) {
-      final data = doc.data();
-      return data['payment_methods_satatus'] == true ||
-          data['payment_methods_status'] == true;
-    }).toList();
+    if (data == null || data['branch_status'] == false) {
+      _message('La sucursal no está activa.');
+      return null;
+    }
+    final enabled = SaleService.branchIds(data['enabled_payment_methods']);
+    final disabled = SaleService.branchIds(data['disabled_payment_methods']);
+    final snapshot = await db.collection('payment_methods').get();
+    if (!mounted) return null;
+    final methods = snapshot.docs.where((doc) =>
+        enabled.contains(doc.id) ||
+        (SaleService.paymentMethodActive(doc.data()) && !disabled.contains(doc.id))).toList();
     if (methods.isEmpty) {
       _message('No hay formas de pago activas en la base de datos.');
       return null;
@@ -2674,8 +2601,9 @@ class _SaveScreenState extends State<SaveScreen> {
                                   ),
                                   const Divider(height: 18),
                                   _paymentSummaryLine(
-                                    'Cambio',
+                                    'Cambio a Entregar',
                                     _money(change),
+                                     valueColor: _blueStat,
                                   ),
                                 ],
                               ),
@@ -2770,18 +2698,25 @@ class _SaveScreenState extends State<SaveScreen> {
     }
   }
 
-  Widget _paymentSummaryLine(String label, String value) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          children: [
-            Expanded(child: Text(label)),
-            Text(
-              value,
-              style: const TextStyle(fontWeight: FontWeight.w700),
+ Widget _paymentSummaryLine(
+  String label,
+  String value, {
+  Color? valueColor,
+}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(child: Text(label)),
+          Text(
+            value,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: valueColor,
             ),
-          ],
-        ),
-      );
+          ),
+        ],
+      ),
+    );
   void _holdCurrentSale() {
     if (_cart.isEmpty) {
       _message('Agrega productos antes de poner en espera.');
@@ -2885,29 +2820,12 @@ class _SaveScreenState extends State<SaveScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              Align(
+             Align(
                 alignment: Alignment.centerRight,
-                child: OutlinedButton(
+                child: CancelButton(
+                  text: 'Cancelar',
+                  width: 120,
                   onPressed: () => Navigator.pop(dialogContext),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFFF5722),
-                    backgroundColor: Colors.white,
-                    side: const BorderSide(
-                      color: Color(0xFFFF5722),
-                      width: 1.4,
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 22,
-                      vertical: 14,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                  ),
-                  child: const Text(
-                    'Cancelar',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
                 ),
               ),
             ],
@@ -3002,189 +2920,154 @@ class _SaveScreenState extends State<SaveScreen> {
     return '$label · ${_money(total)}';
   }
 
-  Widget _toolbar() {
-    final salesHistory = SizedBox(
-      height: 56,
-      child: OutlinedButton(
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => SaleHistoryScreen(
-              allowedBranchIds: widget.allowedBranchIds,
-            ),
-          ),
-        ),
-        style: OutlinedButton.styleFrom(
-          backgroundColor: _pale,
-          foregroundColor: Colors.black,
-          side: const BorderSide(color: _accent, width: 1.5),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        child: const Text(
-          'Ver ventas',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontWeight: FontWeight.w600),
+ Widget _toolbar() {
+  final salesHistory = PrimaryButton(
+    text: 'Ver ventas',
+    height: 56,
+    fontSize: 14,
+    onPressed: () => Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SaleHistoryScreen(
+          allowedBranchIds: widget.allowedBranchIds,
         ),
       ),
-    );
-    final alertCount = _lowStockProductIds.length;
-    final lowStockMessage = alertCount == 0
-        ? null
-        : InkWell(
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ProductScreen(
-                  initialBranchId: _selectedBranch,
-                  initialStockFilter: 'agotados',
-                ),
+    ),
+  );
+
+  final alertCount = _lowStockProductIds.length;
+
+  final lowStockMessage = alertCount == 0
+      ? null
+      : InkWell(
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ProductScreen(
+                initialBranchId: _selectedBranch,
+                initialStockFilter: 'agotados',
               ),
             ),
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              height: 56,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFF8EB),
-                border: Border.all(color: const Color(0xFFFFD8A3)),
-                borderRadius: BorderRadius.circular(10),
+          ),
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            height: 56,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF8EB),
+              border: Border.all(
+                color: const Color(0xFFFFD8A3),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.warning_amber_rounded,
-                    color: Color(0xFFE65100),
-                    size: 18,
-                  ),
-                  const SizedBox(width: 5),
-                  Flexible(
-                    child: Text(
-                      'Revisar inventario ($alertCount)',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF9C4B00),
-                        fontWeight: FontWeight.w500,
-                      ),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.warning_amber_rounded,
+                  color: Color(0xFFE65100),
+                  size: 18,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    'Revisar inventario ($alertCount)',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF9C4B00),
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
-                ],
-              ),
-            ),
-          );
-    final buttons = <Widget>[
-      ..._filterItems(),
-      SizedBox(
-        height: 52,
-        child: OutlinedButton(
-          onPressed: _busy ? null : _holdCurrentSale,
-          style: OutlinedButton.styleFrom(
-            backgroundColor: _pale,
-            foregroundColor: Colors.black,
-            side: const BorderSide(color: _accent, width: 1.5),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-          ),
-          child: const Text(
-            'Nueva venta',
-            style: TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
-      ),
-      SizedBox(
-        height: 52,
-        child: OutlinedButton(
-          onPressed: _heldSales.isEmpty || _busy ? null : _resumeSale,
-          style: OutlinedButton.styleFrom(
-            backgroundColor: _pale,
-            foregroundColor: Colors.black,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            side: const BorderSide(color: _accent, width: 1.5),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(
-                Icons.pause_circle_outline,
-                color: _accent,
-                size: 18,
-              ),
-              const SizedBox(width: 5),
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    'Ventas en espera (${_heldSales.length})',
-                    maxLines: 1,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      _cancelActionButton(),
-      ?lowStockMessage,
-      salesHistory,
-    ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const gap = 10.0;
-        if (constraints.maxWidth >= 800) {
-          final weights = lowStockMessage == null
-              ? const <int>[125, 155, 105, 165, 110, 105]
-              : const <int>[125, 155, 105, 165, 110, 170, 105];
-          return Row(
-            children: [
-              for (var i = 0; i < buttons.length; i++) ...[
-                if (i > 0) const SizedBox(width: gap),
-                Expanded(
-                  flex: weights[i],
-                  child: SizedBox(height: 56, child: buttons[i]),
                 ),
               ],
-            ],
-          );
-        }
-        final itemWidth = (constraints.maxWidth - gap) / 2;
-        final mobileButtons = <Widget>[
-          ..._filterItems(),
-          buttons[2],
-          buttons[3],
-          _cancelActionButton(),
-          if (lowStockMessage != null) lowStockMessage else salesHistory,
-        ];
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+            ),
+          ),
+        );
+  final buttons = <Widget>[
+    ..._filterItems(),
+    PrimaryButton(
+      text: 'Nueva venta',
+      height: 52,
+      fontSize: 14,
+      onPressed: _busy ? null : _holdCurrentSale,
+    ),
+    PrimaryButton(
+      text: 'Ventas en espera (${_heldSales.length})',
+      icon: Icons.pause_circle_outline,
+      iconSize: 18,
+      height: 52,
+      fontSize: 13,
+      onPressed: _heldSales.isEmpty || _busy
+          ? null
+          : _resumeSale,
+    ),
+    _cancelActionButton(),
+    ?lowStockMessage,
+    salesHistory,
+  ];
+  return LayoutBuilder(
+    builder: (context, constraints) {
+      const gap = 10.0;
+      if (constraints.maxWidth >= 800) {
+        final weights = lowStockMessage == null
+            ? const <int>[125, 155, 105, 165, 110, 105]
+            : const <int>[125, 155, 105, 165, 110, 170, 105];
+        return Row(
           children: [
-            Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: [
-                for (final button in mobileButtons)
-                  SizedBox(width: itemWidth, height: 56, child: button),
-              ],
-            ),
-            if (lowStockMessage != null) ...[
-              const SizedBox(height: gap),
-              SizedBox(width: double.infinity, height: 56, child: salesHistory),
+            for (var i = 0; i < buttons.length; i++) ...[
+              if (i > 0) const SizedBox(width: gap),
+              Expanded(
+                flex: weights[i],
+                child: SizedBox(
+                  height: 56,
+                  child: buttons[i],
+                ),
+              ),
             ],
           ],
         );
-      },
-    );
-  }
-
+      }
+      final itemWidth = (constraints.maxWidth - gap) / 2;
+      final mobileButtons = <Widget>[
+        ..._filterItems(),
+        buttons[2],
+        buttons[3],
+        _cancelActionButton(),
+        if (lowStockMessage != null)
+          lowStockMessage
+        else
+          salesHistory,
+      ];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (final button in mobileButtons)
+                SizedBox(
+                  width: itemWidth,
+                  height: 56,
+                  child: button,
+                ),
+            ],
+          ),
+          if (lowStockMessage != null) ...[
+            const SizedBox(height: gap),
+            SizedBox(
+              width: double.infinity,
+              height: 56,
+              child: salesHistory,
+            ),
+          ],
+        ],
+      );
+    },
+  );
+}
   @override
   Widget build(BuildContext context) {
     return Scaffold(

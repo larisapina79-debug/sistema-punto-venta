@@ -3,12 +3,17 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show NetworkAssetBundle;
+import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+
 const Color _accent = Color.fromARGB(255, 99, 183, 196);
+const PdfColor _ink = PdfColors.black;
+
 const String _storeSvg =
-    '<svg xmlns="http\\://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
     '<path fill="#2B2F33" d="M20 4H4v2h16V4zm1 10v-2l-1-5H4l-1 5v2h1v6h10v-6h4v6h2v-6h1zm-9 4H6v-4h6v4z"/>'
     '</svg>';
 const double _ticketWidth = 80 * PdfPageFormat.mm;
@@ -44,6 +49,7 @@ class SaleTicket {
     };
     return _TicketData.from(saleData, branch, names, saleId);
   }
+
   static Future<void> show(
     BuildContext context, {
     required String saleId,
@@ -70,7 +76,8 @@ class SaleTicket {
       ),
     );
   }
-static Future<void> printNow(
+
+  static Future<void> printNow(
     BuildContext context, {
     required String saleId,
     Map<String, dynamic>? sale,
@@ -88,10 +95,19 @@ static Future<void> printNow(
       );
     } catch (error) {
       debugPrint('Error al imprimir: $error');
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudo imprimir el ticket.'),
+          ),
+        );
+      }
     }
   }
 }
+
 String _text(dynamic value) => (value ?? '').toString().trim();
+
 String _refId(dynamic value) {
   if (value == null) return '';
   if (value is DocumentReference) {
@@ -108,6 +124,7 @@ String _refId(dynamic value) {
   }
   return text;
 }
+
 double _num(dynamic value) {
   if (value is num) return value.toDouble();
   final parsed = double.tryParse(
@@ -115,6 +132,7 @@ double _num(dynamic value) {
   );
   return parsed ?? 0;
 }
+
 String _money(num value) {
   final fixed = value.abs().toStringAsFixed(2);
   final parts = fixed.split('.');
@@ -126,10 +144,12 @@ String _money(num value) {
   final sign = value < 0 ? '-' : '';
   return '$sign\$$formattedInteger.${parts[1]}';
 }
+
 String _qty(dynamic value) {
   final d = _num(value);
   return d == d.roundToDouble() ? d.toInt().toString() : d.toString();
 }
+
 DateTime? _date(dynamic value) {
   DateTime? date;
   if (value is Timestamp) {
@@ -142,15 +162,18 @@ DateTime? _date(dynamic value) {
   if (date == null) return null;
   return date.toUtc().subtract(const Duration(hours: 6));
 }
+
 String _two(int n) => n.toString().padLeft(2, '0');
 String _fmtDate(DateTime? d) {
   return d == null ? '—' : '${_two(d.day)}/${_two(d.month)}/${d.year}';
 }
+
 String _fmtTime(DateTime d) {
   final hour = d.hour % 12 == 0 ? 12 : d.hour % 12;
   final suffix = d.hour < 12 ? 'a.m.' : 'p.m.';
   return '$hour:${_two(d.minute)} $suffix';
 }
+
 String _paymentName(dynamic value) {
   if (value == null) return '';
   if (value is Map) {
@@ -165,6 +188,7 @@ String _paymentName(dynamic value) {
   }
   return _text(value);
 }
+
 class _TicketLine {
   final String name;
   final String detail;
@@ -175,6 +199,7 @@ class _TicketLine {
     required this.total,
   });
 }
+
 class _TicketAmount {
   final String label;
   final String value;
@@ -187,6 +212,7 @@ class _TicketAmount {
     this.tone = 'normal',
   });
 }
+
 class _TicketData {
   final String branchName;
   final String branchLogo;
@@ -210,6 +236,7 @@ class _TicketData {
     required this.footer,
     required this.observations,
   });
+
   factory _TicketData.from(Map<String, dynamic> sale, Map<String, dynamic> branch,
       Map<String, String> names, String saleId) {
     final branchName = _text(branch['branch_name']).isEmpty ? 'Sucursal' : _text(branch['branch_name']);
@@ -270,31 +297,33 @@ class _TicketData {
     );
   }
 }
+
 Future<pw.ImageProvider?> _loadLogo(String logo) async {
   final value = logo.trim();
   if (value.isEmpty) return null;
   try {
+    Uint8List bytes;
     if (value.startsWith('data:image')) {
-      return pw.MemoryImage(
-        base64Decode(value.split(',').last),
-      );
+      bytes = base64Decode(value.split(',').last);
+    } else {
+      final data = await NetworkAssetBundle(Uri.parse(value)).load(value);
+      bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     }
-    return await networkImage(value);
+    final decoded = img.decodeImage(bytes);
+    if (decoded == null) return pw.MemoryImage(bytes);
+    var work = decoded;
+    if (work.width > 480) work = img.copyResize(work, width: 480);
+    final gray = img.adjustColor(img.grayscale(work), contrast: 1.4);
+    return pw.MemoryImage(Uint8List.fromList(img.encodePng(gray)));
   } catch (error) {
     debugPrint('Error cargando imagen de sucursal: $error');
     return null;
   }
 }
+
 Future<Uint8List> _buildPdf(_TicketData data) async {
-  pw.Font base;
-  pw.Font bold;
-  try {
-    base = await PdfGoogleFonts.nunitoRegular();
-    bold = await PdfGoogleFonts.nunitoBold();
-  } catch (_) {
-    base = pw.Font.helvetica();
-    bold = pw.Font.helveticaBold();
-  }
+  final base = pw.Font.helvetica();
+  final bold = pw.Font.helveticaBold();
   final logo = await _loadLogo(data.branchLogo);
   final doc = pw.Document(
     theme: pw.ThemeData.withFont(
@@ -306,7 +335,7 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
         padding: const pw.EdgeInsets.symmetric(vertical: 7),
         child: pw.Divider(
           thickness: 0.6,
-          color: PdfColors.grey500,
+          color: _ink,
         ),
       );
   pw.Widget infoRow(String label, String value) => pw.Padding(
@@ -320,8 +349,8 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
                 label,
                 style: pw.TextStyle(
                   font: bold,
-                  fontSize: 8,
-                  color: PdfColors.grey800,
+                  fontSize: 9,
+                  color: _ink,
                 ),
               ),
             ),
@@ -332,25 +361,22 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
                 value,
                 textAlign: pw.TextAlign.right,
                 style: const pw.TextStyle(
-                  fontSize: 8,
-                  color: PdfColors.black,
+                  fontSize: 9,
+                  color: _ink,
                 ),
               ),
             ),
           ],
         ),
       );
+
   pw.Widget totalRow(
     String label,
     String value, {
-    double size = 9,
+    double size = 10,
     String tone = 'normal',
   }) {
-    final color = tone == 'green'
-        ? PdfColors.green700
-        : tone == 'red'
-            ? PdfColors.red700
-            : PdfColors.grey900;
+    final color = _ink;
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 3),
       child: pw.Row(
@@ -377,6 +403,7 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
       ),
     );
   }
+
   pw.Widget paymentRow(String label, String value) {
     return pw.Container(
       width: double.infinity,
@@ -384,7 +411,7 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
       padding: const pw.EdgeInsets.all(7),
       decoration: pw.BoxDecoration(
         border: pw.Border.all(
-          color: PdfColors.grey400,
+          color: _ink,
           width: 0.6,
         ),
         borderRadius: pw.BorderRadius.circular(4),
@@ -396,23 +423,24 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
             label,
             style: pw.TextStyle(
               font: bold,
-              fontSize: 8,
-              color: PdfColors.grey900,
+              fontSize: 9,
+              color: _ink,
             ),
           ),
           pw.SizedBox(height: 4),
           pw.Text(
             value,
             style: const pw.TextStyle(
-              fontSize: 8,
+              fontSize: 9,
               lineSpacing: 2,
-              color: PdfColors.grey800,
+              color: _ink,
             ),
           ),
         ],
       ),
     );
   }
+
   doc.addPage(
     pw.Page(
       pageFormat: _ticketFormat,
@@ -446,6 +474,7 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
             style: pw.TextStyle(
               font: bold,
               fontSize: 13,
+              color: _ink,
             ),
           ),
           if (data.branchPhone.isNotEmpty) ...[
@@ -455,7 +484,7 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
               textAlign: pw.TextAlign.center,
               style: const pw.TextStyle(
                 fontSize: 9,
-                color: PdfColors.grey800,
+                color: _ink,
               ),
             ),
           ],
@@ -465,7 +494,7 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
             textAlign: pw.TextAlign.center,
             style: const pw.TextStyle(
               fontSize: 9,
-              color: PdfColors.grey700,
+              color: _ink,
             ),
           ),
           line(),
@@ -477,6 +506,7 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
             style: pw.TextStyle(
               font: bold,
               fontSize: 9,
+              color: _ink,
             ),
           ),
           pw.SizedBox(height: 4),
@@ -486,7 +516,7 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
               textAlign: pw.TextAlign.center,
               style: const pw.TextStyle(
                 fontSize: 8,
-                color: PdfColors.grey700,
+                color: _ink,
               ),
             ),
           for (final item in data.lines)
@@ -499,7 +529,8 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
                     item.name,
                     style: pw.TextStyle(
                       font: bold,
-                      fontSize: 8,
+                      fontSize: 9,
+                      color: _ink,
                     ),
                   ),
                   pw.SizedBox(height: 2),
@@ -509,8 +540,8 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
                         child: pw.Text(
                           item.detail,
                           style: const pw.TextStyle(
-                            fontSize: 8,
-                            color: PdfColors.grey800,
+                            fontSize: 9,
+                            color: _ink,
                           ),
                         ),
                       ),
@@ -518,7 +549,8 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
                         item.total,
                         style: pw.TextStyle(
                           font: bold,
-                          fontSize: 8,
+                          fontSize: 9,
+                          color: _ink,
                         ),
                       ),
                     ],
@@ -534,6 +566,7 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
               style: pw.TextStyle(
                 font: bold,
                 fontSize: 9,
+                color: _ink,
               ),
             ),
             pw.SizedBox(height: 6),
@@ -545,7 +578,7 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
             totalRow(
               amount.label,
               amount.value,
-              size: amount.big ? 10 : 9,
+              size: amount.big ? 12 : 10,
               tone: amount.tone,
             ),
           if (data.observations.isNotEmpty) ...[
@@ -555,12 +588,13 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
               style: pw.TextStyle(
                 font: bold,
                 fontSize: 8,
+                color: _ink,
               ),
             ),
             pw.SizedBox(height: 2),
             pw.Text(
               data.observations,
-              style: const pw.TextStyle(fontSize: 8),
+              style: const pw.TextStyle(fontSize: 8, color: _ink),
             ),
           ],
           line(),
@@ -569,19 +603,21 @@ Future<Uint8List> _buildPdf(_TicketData data) async {
             textAlign: pw.TextAlign.center,
             style: const pw.TextStyle(
               fontSize: 8,
-              color: PdfColors.grey700,
+              color: _ink,
             ),
           ),
-          pw.SizedBox(height: 5),
+          pw.SizedBox(height: 30),
         ],
       ),
     ),
   );
   return doc.save();
 }
+
 class _TicketViewerScreen extends StatelessWidget {
   const _TicketViewerScreen({required this.data});
   final _TicketData data;
+
   @override
   Widget build(BuildContext context) {
     const dark = Color(0xFF28292C);
@@ -617,12 +653,14 @@ class _TicketViewerScreen extends StatelessWidget {
     );
   }
 }
+
 class TicketSaleScreen extends StatelessWidget {
   final String saleId;
   const TicketSaleScreen({
     super.key,
     required this.saleId,
   });
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: const AppHeader(currentRoute: '/ventas'),

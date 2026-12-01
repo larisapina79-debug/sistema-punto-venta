@@ -7,6 +7,10 @@ import '../../services/branch_service.dart';
 import '../../widgets/app_header.dart';
 import 'package:flutter/services.dart';
 import '../../services/auth_service.dart';
+import '../../widgets/primary_button.dart';
+import '../../widgets/cancel.dart';
+import '../../widgets/searchable_dropdown.dart';
+import '../../widgets/pagination.dart';
 
 const Color _kGreen = Color.fromARGB(255, 99, 183, 196);
 const Color _kGreenDark = Color.fromARGB(255, 99, 183, 196);
@@ -19,7 +23,6 @@ const Color _kBackground = Colors.white;
 const Color _kMissing = Color(0xFFC62828);
 const Color _kExtra = Color(0xFFE65100);
 const Color _kBlue = Color(0xFF1565C0);
-const Color _kCancel = Color(0xFFFF5722);
 class _ClosureView {
   final CashClosureModel closure;
   final String userName;
@@ -51,7 +54,7 @@ class CashRegisterHistoryScreen extends StatefulWidget {
 }
 class _CashRegisterHistoryScreenState
     extends State<CashRegisterHistoryScreen> {
-  static const int _pageSize = 5;
+  static const int _pageSize = 25;
   static const List<String> _periods = [
     'Hoy',
     'Esta semana',
@@ -74,7 +77,6 @@ class _CashRegisterHistoryScreenState
   String? _branch;
   String _statusFilter = '';
   int _page = 0;
-  String? _pressedPageArrow;
   String _period = 'Este mes';
   late DateTime _from;
   late DateTime _to;
@@ -100,6 +102,15 @@ String _formatMoney(num value) {
     (_) => ',',
   );
   return '$entero.${parts[1]}';
+}
+
+void _normalizeInitialCash() {
+  final amount = double.tryParse(_initialCashController.text.replaceAll(',', '').trim());
+  final text = _formatMoney(amount != null && amount.isFinite && amount >= 0 ? amount : 0.0);
+  _initialCashController.value = TextEditingValue(
+    text: text,
+    selection: TextSelection.collapsed(offset: text.length),
+  );
 }
 
 void _changeInitialCash(double change) {
@@ -255,7 +266,6 @@ void _changeInitialCash(double change) {
     if (item == null) return '';
     if (item is DocumentReference) return item.id;
     if (item is Map) return _idDe(item['id'] ?? item['id_branches']);
-
     final text = item.toString().trim();
     return text.contains('/') ? text.split('/').last : text;
   }
@@ -263,7 +273,6 @@ void _changeInitialCash(double change) {
   Set<String> get _idsAsignados {
     final ids = <String>{};
     final dynamic assigned = Session.user?.idBranches;
-
     if (assigned is Iterable) {
       for (final item in assigned) {
         final id = _idDe(item);
@@ -273,7 +282,6 @@ void _changeInitialCash(double change) {
       final id = _idDe(assigned);
       if (id.isNotEmpty) ids.add(id);
     }
-
     return ids;
   }
   bool _puedeVer(String branchId) {
@@ -359,52 +367,9 @@ void _changeInitialCash(double change) {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        OutlinedButton(
-                          onPressed: () =>
-                              Navigator.of(dialogContext).pop(),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _kCancel,
-                            side: const BorderSide(
-                              color: _kCancel,
-                              width: 1.2,
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 24,
-                              vertical: 13,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          child: const Text(
-                            'Cancelar',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        OutlinedButton(
-                          onPressed: () =>
-                              Navigator.of(dialogContext).pop(tempDate),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.black,
-                            backgroundColor: _kGreen.withValues(alpha: 0.12),
-                            side: const BorderSide(
-                              color: _kGreen,
-                              width: 1.5,
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 24,
-                              vertical: 13,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          child: const Text(
-                            'Aceptar',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
+                        Expanded(child: CancelButton(onPressed: () => Navigator.of(dialogContext).pop())),
+                        const SizedBox(width: 12),
+                        Expanded(child: PrimaryButton(text: 'Aceptar', height: 44, fontSize: 14, onPressed: () => Navigator.of(dialogContext).pop(tempDate))),
                       ],
                     ),
                   ),
@@ -416,9 +381,7 @@ void _changeInitialCash(double change) {
       );
     },
   );
-
   if (picked == null || !mounted) return;
-
   setState(() {
     if (isFrom) {
       _from = picked;
@@ -719,7 +682,6 @@ Widget _periodSelector() {
  
 Widget _dateField({required bool isFrom}) {
   final date = isFrom ? _from : _to;
-
   return InkWell(
     borderRadius: BorderRadius.circular(14),
     onTap: () => _pickDate(isFrom: isFrom),
@@ -761,252 +723,23 @@ Widget _dateField({required bool isFrom}) {
   );
 }
 
-Widget _branchDropdown() {
-  const allKey = '__all__';
-  return LayoutBuilder(
-    builder: (context, constraints) {
-      final buttonWidth = constraints.maxWidth;
-      return PopupMenuButton<String>(
-        tooltip: '',
-        padding: EdgeInsets.zero,
-        offset: const Offset(0, 6),
-        position: PopupMenuPosition.under,
-        color: Colors.white,
-        elevation: 8,
-        shadowColor: const Color(0x33000000),
-        constraints: BoxConstraints(
-          minWidth: buttonWidth,
-          maxWidth: buttonWidth,
-          maxHeight: 350,
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(
-            color: _kGreen,
-            width: 1.5,
-          ),
-        ),
-        onSelected: (value) {
-          setState(() {
-            _branch = value == allKey ? null : value;
-            _page = 0;
-          });
-        },
-        itemBuilder: (context) {
-          String query = '';
-          final searchController = TextEditingController();
-          return [
-            PopupMenuItem<String>(
-              enabled: false,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 6,
-              ),
-              child: StatefulBuilder(
-                builder: (context, setMenuState) {
-                  final filtered = _allBranches.where((branch) {
-                    return branch
-                        .toLowerCase()
-                        .contains(query.toLowerCase());
-                  }).toList();
-
-                  Widget option(String value, String label) {
-                    final selected =
-                        (value == allKey && _branch == null) ||
-                        value == _branch;
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () {
-                        Navigator.of(context).pop(value);
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 9,
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 27,
-                              height: 27,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: selected
-                                    ? _kGreen
-                                    : Colors.white,
-                                border: selected
-                                    ? null
-                                    : Border.all(
-                                        color: _kBorderLight,
-                                        width: 2,
-                                      ),
-                              ),
-                              child: selected
-                                  ? const Icon(
-                                      Icons.check_rounded,
-                                      color: Colors.white,
-                                      size: 19,
-                                    )
-                                  : null,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: _kBlack,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextField(
-                        controller: searchController,
-                        cursorColor: _kGreen,
-                        onChanged: (value) {
-                          setMenuState(() {
-                            query = value.trim();
-                          });
-                        },
-                        style: const TextStyle(
-                          color: _kBlack,
-                          fontSize: 14,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: 'Buscar sucursal...',
-                          hintStyle: const TextStyle(
-                            color: Color(0xFF9E9E9E),
-                            fontSize: 13,
-                          ),
-                          prefixIcon: const Icon(
-                            Icons.search_rounded,
-                            color: _kGreen,
-                            size: 21,
-                          ),
-                          filled: true,
-                          fillColor: Colors.white,
-                          isDense: true,
-                          contentPadding:
-                              const EdgeInsets.symmetric(
-                            vertical: 12,
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(
-                              color: Color(0xFFE0E0E0),
-                              width: 1.5,
-                            ),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(
-                              color:_kGreen,
-                              width: 1.5,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 7),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxHeight: 245,
-                        ),
-                        child: ListView(
-                          shrinkWrap: true,
-                          padding: EdgeInsets.zero,
-                          children: [
-                            if ('Todas'
-                                .contains(query.toLowerCase()))
-                              option(
-                                allKey,
-                                'Todas',
-                              ),
-                            ...filtered.map(
-                              (branch) => option(branch, branch),
-                            ),
-                            if (filtered.isEmpty &&
-                                !'Todas'
-                                    .contains(query.toLowerCase()))
-                              const Padding(
-                                padding: EdgeInsets.all(14),
-                                child: Text(
-                                  'Sin resultados',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: Color(0xFF888888),
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ];
-        },
-        child: Container(
-          height: 46,
-          width: double.infinity,
-          padding: const EdgeInsets.only(
-            left: 12,
-            right: 8,
-          ),
-          decoration: BoxDecoration(
-            color: _kGreen.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: _kGreen,
-              width: 1.5,
-            ),
-          ),  
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Text(
-                    _branch ?? 'Sucursales',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: _kBlack,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  color: _kGreen,
-                  size: 23,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    },
-  );
-}
+  Widget _branchDropdown() {
+    const allKey = '__all__';
+    return SearchableDropdown(
+      text: _branch ?? 'Sucursales',
+      searchHint: 'Buscar sucursal...',
+      height: 46,
+      options: [const MapEntry(allKey, 'Todas'), ..._allBranches.map((branch) => MapEntry(branch, branch))],
+      selectedValues: {_branch ?? allKey},
+      onChanged: (values) {
+        if (values.isEmpty) return;
+        setState(() {
+          _branch = values.first == allKey ? null : values.first;
+          _page = 0;
+        });
+      },
+    );
+  }
 
   Widget _filters() {
     return LayoutBuilder(
@@ -1087,33 +820,11 @@ Widget _branchDropdown() {
   }
 
   Widget _initialCashButton() {
-    return SizedBox(
+    return PrimaryButton(
+      text: 'Configurar efectivo inicial',
       height: 46,
-      child: OutlinedButton(
-        onPressed: _savingInitialCash ? null : _showInitialCashDialog,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: Colors.black,
-          backgroundColor: _kGreen.withValues(alpha: 0.12),
-          side: const BorderSide(color: _kGreen, width: 1.5),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: _kGreen, width: 1.5),
-          ),
-        ),
-        child: const FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            'Configurar efectivo inicial',
-            maxLines: 1,
-            style: TextStyle(
-              color: Colors.black,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ),
+      fontSize: 12,
+      onPressed: _savingInitialCash ? null : _showInitialCashDialog,
     );
   }
 
@@ -1138,23 +849,23 @@ Widget _branchDropdown() {
             ['branch_name', 'name', 'nombre'],
           ) ??
           'Sucursal';
-      bool branchOpen = false;
       _initialCashController.text = '0.00';
       final initialDoc = await FirebaseFirestore.instance
           .collection('branch_initial_cash')
           .doc(selectedBranchId)
           .get();
+      if (!mounted) return;
       final savedAmount = initialDoc.data()?['initial_cash'];
-      if (savedAmount is num) {
-        _initialCashController.text = savedAmount.toStringAsFixed(2);
-      } else if (savedAmount is String) {
-        _initialCashController.text = savedAmount;
-      }
+      _initialCashController.text = savedAmount?.toString() ?? '0.00';
+      _normalizeInitialCash();
+      bool loadingCash = false;
+      bool cashLoadFailed = false;
       if (!mounted) return;
       await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (dialogContext) => StatefulBuilder(
+            builder: (context, setDialogState) => AlertDialog(
             backgroundColor: Colors.white,
             title: const Text(
               'Configurar efectivo inicial',
@@ -1181,166 +892,58 @@ Widget _branchDropdown() {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () => setDialogState(
-                            () => branchOpen = !branchOpen,
-                          ),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 150),
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 14,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: branchOpen
-                                    ? _kGreen
-                                    : const Color(0xFFBDBDBD),
-                                width: branchOpen ? 1.5 : 1,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    selectedBranchName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Color(0xFF212121),
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                ),
-                                Icon(
-                                  branchOpen
-                                      ? Icons.keyboard_arrow_up_rounded
-                                      : Icons.keyboard_arrow_down_rounded,
-                                  color: branchOpen
-                                      ? _kGreen
-                                      : const Color(0xFF9E9E9E),
-                                  size: 23,
-                                ),
-                              ],
-                            ),
-                          ),
+                        SearchableDropdown(
+                          inline: true,
+                          maxMenuHeight: 200,
+                          text: selectedBranchName,
+                          searchHint: 'Buscar sucursal...',
+                          height: 52,
+                          enabled: !_savingInitialCash,
+                          options: usableBranches.map((branch) => MapEntry(
+                            branch['id'].toString(),
+                            _pickString(branch, ['branch_name', 'name', 'nombre']) ?? 'Sucursal',
+                          )).toList(),
+                          selectedValues: {?selectedBranchId},
+                          onChanged: (values) async {
+                            if (values.isEmpty || !dialogContext.mounted || _savingInitialCash) return;
+                            final id = values.first;
+                            final branch = usableBranches.firstWhere((b) => b['id'].toString() == id);
+                            setDialogState(() {
+                              selectedBranchId = id;
+                              selectedBranchName = _pickString(branch, ['branch_name', 'name', 'nombre']) ?? 'Sucursal';
+                              loadingCash = true;
+                              cashLoadFailed = false;
+                              _initialCashController.clear();
+                            });
+                            try {
+                              final doc = await FirebaseFirestore.instance.collection('branch_initial_cash').doc(id).get();
+                              if (!mounted ||
+                                !context.mounted ||
+                                !dialogContext.mounted ||
+                                selectedBranchId != id) {
+                              return;
+                            }
+                            final stored = doc.data()?['initial_cash'];
+                            setDialogState(() {
+                              _initialCashController.text = stored?.toString() ?? '0.00';
+                              _normalizeInitialCash();
+                              loadingCash = false;
+                            });
+                            } catch (e) {
+                              if (!mounted ||
+                                  !context.mounted ||
+                                  !dialogContext.mounted ||
+                                  selectedBranchId != id) {
+                                return;
+                              }
+                              setDialogState(() {
+                                loadingCash = false;
+                                cashLoadFailed = true;
+                              });
+                              debugPrint('Error al consultar el efectivo inicial: $e');
+                            }
+                          },
                         ),
-                        if (branchOpen) ...[
-                          const SizedBox(height: 6),
-                          Container(
-                            constraints:
-                                const BoxConstraints(maxHeight: 240),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              border: Border.all(
-                                color: const Color(0xFFBDBDBD),
-                              ),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(11),
-                              child: ListView.separated(
-                                shrinkWrap: true,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 5),
-                                itemCount: usableBranches.length,
-                                separatorBuilder: (_, _) => const Divider(
-                                  height: 1,
-                                  indent: 12,
-                                  endIndent: 12,
-                                  color: Color(0xFFEAEAEA),
-                                ),
-                                itemBuilder: (context, index) {
-                                  final branch = usableBranches[index];
-                                  final id = branch['id'].toString();
-                                  final name = _pickString(
-                                        branch,
-                                        ['branch_name', 'name', 'nombre'],
-                                      ) ??
-                                      'Sucursal';
-                                  final selected = id == selectedBranchId;
-                                  return Material(
-                                    color: selected
-                                        ? _kGreen.withValues(alpha: 0.12)
-                                        : Colors.white,
-                                    child: InkWell(
-                                      onTap: () async {
-                                        setDialogState(() {
-                                          selectedBranchId = id;
-                                          selectedBranchName = name;
-                                          branchOpen = false;
-                                          _initialCashController.clear();
-                                        });
-                                        try {
-                                          final doc = await FirebaseFirestore
-                                              .instance
-                                              .collection(
-                                                  'branch_initial_cash')
-                                              .doc(id)
-                                              .get();
-                                          final stored =
-                                              doc.data()?['initial_cash'];
-                                          if (!dialogContext.mounted) return;
-                                          setDialogState(() {
-                                            if (stored is num) {
-                                              _initialCashController.text =
-                                                  stored.toStringAsFixed(2);
-                                            } else if (stored is String) {
-                                              _initialCashController.text =
-                                                  stored;
-                                            } else {
-                                              _initialCashController.clear();
-                                            }
-                                          });
-                                        } catch (e) {
-                                          debugPrint(
-                                            'Error al consultar el efectivo inicial: $e',
-                                          );
-                                        }
-                                      },
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                          vertical: 13,
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                name,
-                                                maxLines: 2,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  color:
-                                                      const Color(0xFF212121),
-                                                  fontSize: 14,
-                                                  fontWeight: selected
-                                                      ? FontWeight.w700
-                                                      : FontWeight.w500,
-                                                ),
-                                              ),
-                                            ),
-                                            if (selected)
-                                              const Icon(
-                                                Icons.check_circle_rounded,
-                                                color: _kGreen,
-                                                size: 21,
-                                              ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 16),
@@ -1348,16 +951,27 @@ Widget _branchDropdown() {
                       controller: _initialCashController,
                       cursorColor: _kGreenDark,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      enabled: !loadingCash && !cashLoadFailed && !_savingInitialCash,
                       onTapOutside: (_) {
-                      if (_initialCashController.text.trim().isEmpty) {
-                        _initialCashController.text = '0.00';
-                      }
-                      FocusScope.of(context).unfocus();
+                        if (!mounted || !context.mounted) return;
+                        if (!loadingCash && !cashLoadFailed && !_savingInitialCash) {
+                          _normalizeInitialCash();
+                        }
+                        FocusManager.instance.primaryFocus?.unfocus();
+                      },
+                      onEditingComplete: () {
+                        if (!mounted || !context.mounted) return;
+                        if (!loadingCash && !cashLoadFailed && !_savingInitialCash) {
+                          _normalizeInitialCash();
+                        }
+                        FocusManager.instance.primaryFocus?.unfocus();
                       },
                       inputFormatters: [_ThousandsDecimalInputFormatter()],
                       style: const TextStyle(color: Colors.black),
                       decoration: InputDecoration(
                         labelText: 'Efectivo inicial',
+                        errorText: cashLoadFailed ? 'No se pudo consultar el importe. Selecciona la sucursal nuevamente.' : null,
+                        helperText: loadingCash ? 'Consultando efectivo inicial...' : null,
                         floatingLabelStyle: const TextStyle(color: Colors.black,),
                         hintText: '0.00',
                         prefixText: '\$ ',
@@ -1368,7 +982,7 @@ Widget _branchDropdown() {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               InkWell(
-                                onTap: () => _changeInitialCash(1),
+                                onTap: loadingCash || cashLoadFailed || _savingInitialCash ? null : () => _changeInitialCash(1),
                                 child: const SizedBox(
                                   height: 23,
                                   width: 36,
@@ -1380,7 +994,7 @@ Widget _branchDropdown() {
                                 ),
                               ),
                               InkWell(
-                                onTap: () => _changeInitialCash(-1),
+                                onTap: loadingCash || cashLoadFailed || _savingInitialCash ? null : () => _changeInitialCash(-1),
                                 child: const SizedBox(
                                   height: 23,
                                   width: 36,
@@ -1411,154 +1025,115 @@ Widget _branchDropdown() {
                 ),
               ),
             ),
+           actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
             actions: [
-              OutlinedButton(
-                onPressed: _savingInitialCash
-                    ? null
-                    : () => Navigator.of(dialogContext).pop(),
-                style: ButtonStyle(
-                  foregroundColor: const WidgetStatePropertyAll(_kCancel),
-                  overlayColor:
-                      const WidgetStatePropertyAll(Colors.transparent),
-                  backgroundColor:
-                      WidgetStateProperty.resolveWith((states) {
-                    if (states.contains(WidgetState.pressed) ||
-                        states.contains(WidgetState.hovered) ||
-                        states.contains(WidgetState.focused)) {
-                      return _kCancel.withValues(alpha: 0.12);
-                    }
-                    return Colors.white;
-                  }),
-                  side: WidgetStateProperty.resolveWith((states) {
-                    final pressed = states.contains(WidgetState.pressed);
-                    return BorderSide(
-                      color: pressed
-                          ? _kCancel.withValues(alpha: 0.25)
-                          : _kCancel,
-                      width: 1.2,
-                    );
-                  }),
-                  padding: const WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 24, vertical: 13),
-                  ),
-                  shape: WidgetStatePropertyAll(
-                    RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+              Row(
+                children: [
+                  Expanded(
+                    child: CancelButton(
+                      onPressed: _savingInitialCash
+                          ? null
+                          : () => Navigator.of(dialogContext).pop(),
                     ),
                   ),
-                ),
-                child: const Text(
-                  'Cancelar',
-                  style:
-                      TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                ),
-              ),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.black,
-                  backgroundColor: _kGreen.withValues(alpha: 0.12),
-                  side: const BorderSide(color: _kGreen, width: 1.5),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 13,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: _savingInitialCash
-                    ? null
-                    : () async {
-                        final branchId = selectedBranchId;
-                        final amount = double.tryParse(
-                          _initialCashController.text
-                              .trim()
-                              .replaceAll(',', ''),
-                        );
-                        if (branchId == null ||
-                            amount == null ||
-                            !amount.isFinite ||
-                            amount < 0) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Selecciona una sucursal e ingresa un monto válido.',
-                              ),
-                            ),
-                          );
-                          return;
-                        }
-                        final user = FirebaseAuth.instance.currentUser;
-                        if (user == null) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Debes iniciar sesión para guardar.',
-                              ),
-                            ),
-                          );
-                          return;
-                        }
-                        setDialogState(() => _savingInitialCash = true);
-                        try {
-                          await FirebaseFirestore.instance
-                              .collection('branch_initial_cash')
-                              .doc(branchId)
-                              .set({
-                            'branch_id': branchId,
-                            'branch_name': selectedBranchName,
-                            'initial_cash': amount,
-                            'updated_at': FieldValue.serverTimestamp(),
-                            'updated_by': user.uid,
-                          }, SetOptions(merge: true));
-                          _savingInitialCash = false;
-                          if (!dialogContext.mounted) return;
-                          Navigator.of(dialogContext).pop();
-                          if (!mounted) return;
-                          ScaffoldMessenger.of(this.context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Efectivo inicial guardado correctamente.',
-                              ),
-                            ),
-                          );
-                        } catch (e) {
-                          setDialogState(() => _savingInitialCash = false);
-                          ScaffoldMessenger.of(this.context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'No se pudo guardar el efectivo inicial.',
-                              ),
-                            ),
-                          );
-                          debugPrint(
-                            'Error al guardar efectivo inicial: $e',
-                          );
-                        }
-                      },
-                child: const Text(
-                  'Guardar',
-                  style: TextStyle(
-                    color: Colors.black,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: PrimaryButton(
+                      text: 'Guardar',
+                      height: 44,
+                      fontSize: 14,
+                      loading: _savingInitialCash,
+                      onPressed: _savingInitialCash || loadingCash || cashLoadFailed
+                          ? null
+                          : () async {
+                              _normalizeInitialCash();
+                              final branchId = selectedBranchId;
+                              final amount = double.tryParse(
+                                _initialCashController.text
+                                    .trim()
+                                    .replaceAll(',', ''),
+                              );
+                              if (branchId == null ||
+                                  amount == null ||
+                                  !amount.isFinite ||
+                                  amount < 0) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Selecciona una sucursal e ingresa un monto válido.',
+                                    ),
+                                  ),
+                                );
+                                return;
+                              }
+                              final user = FirebaseAuth.instance.currentUser;
+                              if (user == null) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Debes iniciar sesión para guardar.',
+                                    ),
+                                  ),
+                                );
+                                return;
+                              }
+                              setDialogState(() => _savingInitialCash = true);
+                              try {
+                                await FirebaseFirestore.instance
+                                    .collection('branch_initial_cash')
+                                    .doc(branchId)
+                                    .set({
+                                  'branch_id': branchId,
+                                  'branch_name': selectedBranchName,
+                                  'initial_cash': amount,
+                                  'updated_at': FieldValue.serverTimestamp(),
+                                  'updated_by': user.uid,
+                                }, SetOptions(merge: true));
+                                _savingInitialCash = false;
+                                if (!dialogContext.mounted) return;
+                                Navigator.of(dialogContext).pop();
+                                if (!mounted) return;
+                                ScaffoldMessenger.of(this.context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Efectivo inicial guardado correctamente.',
+                                    ),
+                                  ),
+                                );
+                              } catch (e) {
+                                _savingInitialCash = false;
+                                if (!dialogContext.mounted || !mounted) return;
+                                setDialogState(() {});
+                                ScaffoldMessenger.of(this.context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'No se pudo guardar el efectivo inicial.',
+                                    ),
+                                  ),
+                                );
+                                debugPrint(
+                                  'Error al guardar efectivo inicial: $e',
+                                );
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ),
-      );
-    } catch (e) {
-      debugPrint('Error al abrir configuración de efectivo inicial: $e');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No se pudieron cargar las sucursales.'),
-        ),
-      );
-    }
-  }
+            );
+          } catch (e) {
+            debugPrint('Error al abrir configuración de efectivo inicial: $e');
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('No se pudieron cargar las sucursales.'),
+              ),
+            );
+          }
+        }
 
   Widget _summaryCard({
     required String label,
@@ -2119,7 +1694,6 @@ Widget _branchDropdown() {
         },
       );
     }
-
     return _PressableCard(
       onTap: () => _openClosureDetails(c),
       child: ClipRRect(
@@ -2230,116 +1804,6 @@ Widget _branchDropdown() {
     );
   }
 
-Widget _pageButton(
-  String label, {
-  bool selected = false,
-  bool big = false,
-  VoidCallback? onTap,
-}) {
-  final bool isArrow = label == '‹' || label == '›';
-  final bool arrowPressed = isArrow && _pressedPageArrow == label;
-  return Material(
-    color: Colors.transparent,
-    borderRadius: BorderRadius.circular(12),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      onHighlightChanged: (pressed) {
-        if (!isArrow || onTap == null) return;
-        setState(() {
-          _pressedPageArrow = pressed ? label : null;
-        });
-      },
-      child: Container(
-        width: 36,
-        height: 36,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected
-              ? _kGreen.withValues(alpha: 0.12)
-              : Colors.transparent,
-          border: Border.all(
-            color: selected || arrowPressed
-                ? _kGreenDark
-                : isArrow
-                    ? _kBorderLight
-                    : Colors.transparent,
-            width: 1.5,
-          ),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: isArrow
-            ? Icon(
-                label == '‹'
-                    ? Icons.chevron_left_rounded
-                    : Icons.chevron_right_rounded,
-                size: 23,
-                color: onTap == null
-                    ? Colors.black26
-                    : Colors.black,
-              )
-            : Text(
-                label,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: big ? 16 : 14,
-                  fontWeight:
-                      selected ? FontWeight.bold : FontWeight.w500,
-                  color: Colors.black,
-                ),
-              ),
-      ),
-    ),
-  );
-}
-  Widget _pagination(int total, int totalPages, int start, int end) {
-  final canPrev = _page > 0;
-  final canNext = _page < totalPages - 1;
-  const visible = 5;
-  final maxStart = totalPages > visible ? totalPages - visible : 0;
-  final first = (_page - 2).clamp(0, maxStart).toInt();
-  final last =
-      (first + visible) < totalPages ? first + visible : totalPages;
-
-  return Row(
-    children: [
-      Expanded(
-        child: Text(
-          total == 0
-              ? 'Mostrando 0 cortes de caja'
-              : 'Mostrando ${start + 1} - $end de $total cortes de caja',
-          style: const TextStyle(
-            color: _kSoftGray,
-            fontSize: 13,
-          ),
-        ),
-      ),
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _pageButton(
-            '‹',
-            onTap: canPrev ? () => setState(() => _page--) : null,
-          ),
-          for (int i = first; i < last; i++) ...[
-            const SizedBox(width: 5),
-            _pageButton(
-              '${i + 1}',
-              selected: i == _page,
-              onTap: () => setState(() => _page = i),
-            ),
-          ],
-          const SizedBox(width: 5),
-          _pageButton(
-            '›',
-            onTap: canNext ? () => setState(() => _page++) : null,
-          ),
-        ],
-      ),
-    ],
-  );
-}
-
   Future<void> _openClosureDetails(_ClosureView closure) async {
     final screenSize = MediaQuery.sizeOf(context);
     final dialogWidth = (screenSize.width - 32).clamp(280.0, 850.0);
@@ -2394,14 +1858,7 @@ Widget _pageButton(
                 ),
               ),
               const SizedBox(height: 12),
-              OutlinedButton(
-                onPressed: _load,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _kGreen,
-                  side: const BorderSide(color: _kGreen),
-                ),
-                child: const Text('Reintentar'),
-              ),
+              PrimaryButton(text: 'Reintentar', width: 180, height: 44, onPressed: _load),
             ],
           ),
         ),
@@ -2529,11 +1986,12 @@ Widget _pageButton(
                               compact ? 12 : 24,
                               10,
                             ),
-                            child: _pagination(
-                              total,
-                              totalPages,
-                              start,
-                              end,
+                            child: PaginationWidget(
+                              currentPage: _page,
+                              totalItems: total,
+                              itemsPerPage: _pageSize,
+                              itemLabel: 'cortes de caja',
+                              onPageChanged: (page) => setState(() => _page = page),
                             ),
                           ),
                         ),

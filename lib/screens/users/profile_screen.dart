@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/primary_button.dart';
+import '../../widgets/cancel.dart';
 
 const Color _green = Color(0xFF0F6B1F);
 const Color _borderGrey = Color(0xFFBDBDBD);
@@ -13,7 +14,6 @@ const Color _hintGrey = Color(0xFF9E9E9E);
 const Color _mutedGrey = Color(0xFF757575);
 const Color _textDark = Color(0xFF212121);
 const Color _teal = Color(0xFF63B7C4);
-const Color _red = Color(0xFFF4512A);
 
 class CapitalizarPalabrasFormatter extends TextInputFormatter {
   const CapitalizarPalabrasFormatter();
@@ -32,13 +32,11 @@ class CapitalizarPalabrasFormatter extends TextInputFormatter {
     );
   }
 }
-
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
-
 class _ProfileScreenState extends State<ProfileScreen> {
   final _scrollController = ScrollController();
   final _name = TextEditingController();
@@ -210,33 +208,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  ButtonStyle get _cancelStyle => OutlinedButton.styleFrom(
-    foregroundColor: _red,
-    backgroundColor: Colors.white,
-    side: const BorderSide(color: _red, width: 1.5),
-    minimumSize: const Size(0, 48),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-    ),
-    textStyle: const TextStyle(
-      fontSize: 15,
-      fontWeight: FontWeight.w600,
-    ),
-  );
-  ButtonStyle get _acceptStyle => OutlinedButton.styleFrom(
-    foregroundColor: Colors.black,
-    backgroundColor: _teal.withValues(alpha: 0.12),
-    side: const BorderSide(color: _teal, width: 1.5),
-    minimumSize: const Size(0, 48),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-    ),
-    textStyle: const TextStyle(
-      fontSize: 15,
-      fontWeight: FontWeight.w600,
-    ),
-  );
-
   Future<bool> _confirmChanges({required bool password}) async {
     final result = await showDialog<bool>(
       context: context,
@@ -293,20 +264,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton(
+                      child: CancelButton(
                         onPressed: () =>
                             Navigator.of(dialogContext).pop(false),
-                        style: _cancelStyle,
-                        child: const Text('Cancelar'),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: OutlinedButton(
+                      child: PrimaryButton(
+                        text: 'Aceptar',
+                        height: 44,
+                        fontSize: 14,
                         onPressed: () =>
                             Navigator.of(dialogContext).pop(true),
-                        style: _acceptStyle,
-                        child: const Text('Aceptar'),
                       ),
                     ),
                   ],
@@ -870,7 +840,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ),
     );
-
     return Scaffold(
       backgroundColor: const Color(0xFFFAFBFC),
       body: SafeArea(

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../services/branch_service.dart';
 import '../../widgets/primary_button.dart';
+import '../../widgets/cancel.dart';
 
 const Color _green = Color(0xFF0F6B1F);
 const Color _borderGrey = Color(0xFFBDBDBD);
@@ -15,7 +16,6 @@ const Color _hintGrey = Color(0xFF9E9E9E);
 const Color _textDark = Color(0xFF212121);
 const Color _teal = Color(0xFF63B7C4);
 const Color _red = Color(0xFFF4512A);
-const Color _cancel = Color(0xFFFF5722);
 class _FirstUpperFormatter extends TextInputFormatter {
   const _FirstUpperFormatter();
   @override
@@ -62,22 +62,6 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
-  ButtonStyle get _cancelStyle => OutlinedButton.styleFrom(
-        foregroundColor: _cancel,
-        backgroundColor: Colors.white,
-        side: const BorderSide(color: _cancel, width: 1.5),
-        minimumSize: const Size(0, 48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-      );
-  ButtonStyle get _acceptStyle => OutlinedButton.styleFrom(
-        foregroundColor: Colors.black,
-        backgroundColor: _teal.withValues(alpha: 0.12),
-        side: const BorderSide(color: _teal, width: 1.5),
-        minimumSize: const Size(0, 48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-      );
   @override
   void dispose() {
     _messageTimer?.cancel();
@@ -233,7 +217,7 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
                     color: _teal.withValues(alpha: 0.15),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.edit_outlined, color: _teal, size: 32),
+                  child: const Icon(Icons.add_business_outlined, color: _teal, size: 32),
                 ),
                 const SizedBox(height: 18),
                 const Text(
@@ -270,18 +254,19 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(false),
-                        style: _cancelStyle,
-                        child: const Text('Cancelar'),
+                      child: CancelButton(
+                        onPressed: () =>
+                            Navigator.of(dialogContext).pop(false),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(true),
-                        style: _acceptStyle,
-                        child: const Text('Aceptar'),
+                      child: PrimaryButton(
+                        text: 'Aceptar',
+                        height: 44,
+                        fontSize: 14,
+                        onPressed: () =>
+                            Navigator.of(dialogContext).pop(true),
                       ),
                     ),
                   ],
@@ -778,12 +763,12 @@ class _BranchFormScreenState extends State<BranchFormScreen> {
                  _messages(),
                   _botonVolver(),
                   const SizedBox(height: 12),
-                  Text(
+                  const Text(
                     'Registrar sucursal',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: esMovil ? 25 : 32,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 32,
+                      fontWeight: FontWeight.w700,
                       color: _textDark,
                     ),
                   ),

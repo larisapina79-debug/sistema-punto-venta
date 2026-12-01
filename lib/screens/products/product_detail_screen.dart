@@ -7,8 +7,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
 import '../../../services/auth_service.dart';
 import '../../../services/product_service.dart';
-import '../../../widgets/save.dart';
+import '../../../widgets/primary_button.dart';
 import '../../../widgets/cancel.dart';
+import '../../../widgets/searchable_dropdown.dart';
 
 const Color _green = Color(0xFF0F6B1F);
 const Color _red = Color(0xFFF4512A);
@@ -17,7 +18,6 @@ const Color _teal = Color(0xFF63B7C4);
 const Color _textDark = Color(0xFF212121);
 const Color _hintGrey = Color(0xFF9E9E9E);
 const Color _mutedGrey = Color(0xFF757575);
-const Color _cancel = Color(0xFFF4512A);
 const Color _disabledFill = Color(0xFFF7F8F9);
 class PrimeraLetraMayusculaFormatter extends TextInputFormatter {
   @override
@@ -103,7 +103,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   bool _creatingCategory = false;
   bool _creatingType = false;
   bool _categoriaAbierta = false;
-  bool _sucursalAbierta = false;
   bool _tiposAbiertos = false;
   String _typeQuery = '';
   String? _errorMessage;
@@ -117,22 +116,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     return rol == 'administrador' || rol == 'supervisor';
   }
   bool get _bloqueado => !_editando || _guardando;
-  ButtonStyle get _cancelStyle => OutlinedButton.styleFrom(
-        foregroundColor: _cancel,
-        backgroundColor: Colors.white,
-        side: const BorderSide(color: _cancel, width: 1.5),
-        minimumSize: const Size(0, 48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-      );
-  ButtonStyle get _acceptStyle => OutlinedButton.styleFrom(
-        foregroundColor: Colors.black,
-        backgroundColor: _teal.withValues(alpha: 0.12),
-        side: const BorderSide(color: _teal, width: 1.5),
-        minimumSize: const Size(0, 48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-      );
+
   String _capitalizar(String texto) {
   final t = texto.trim();
   if (t.isEmpty) return t;
@@ -196,218 +180,176 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     return null;
   }
 
-  Widget _promotionSection(Map<String, dynamic> item, {required bool locked}) {
-    final promo = item['promotion'] is Map
-        ? Map<String, dynamic>.from(item['promotion'] as Map)
-        : <String, dynamic>{};
-    final enabled = promo['enabled'] == true;
-    final minQty = (promo['min_quantity'] as num?)?.toInt() ?? 1;
-    final discount = (promo['discount_value'] as num?)?.toDouble() ?? 0;
-    final percentage = promo['discount_type'] != 'amount';
-    final label = enabled
-        ? 'Desde $minQty unidades: ${percentage ? '${discount.toStringAsFixed(discount == discount.roundToDouble() ? 0 : 2)}%' : '\$${_promotionMoney(discount)}'} de descuento'
-        : 'Sin promoción';
-    return Container(
-      margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: _teal.withValues(alpha: 0.07),
-        border: Border.all(color: _teal, width: 1.2),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.local_offer_outlined, color: _teal, size: 21),
-          const SizedBox(width: 8),
-          const Expanded(child: Text('Promoción / descuento',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _textDark))),
-          if (!locked)
-            OutlinedButton(
-              onPressed: () => _editPromotion(item),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: _textDark,
-                backgroundColor: _teal.withValues(alpha: 0.12),
-                side: const BorderSide(color: _teal, width: 1.5),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              child: Text(enabled ? 'Editar' : 'Agregar',
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-            ),
-          if (enabled && !locked)
-            IconButton(
-              tooltip: 'Eliminar promoción',
-              onPressed: () => setState(() => item.remove('promotion')),
-              icon: const Icon(Icons.delete_outline, color: _red),
-            ),
-        ]),
-        Text(label, style: const TextStyle(color: _hintGrey, fontSize: 13)),
+ Widget _promotionSection(Map<String, dynamic> item, {required bool locked}) {
+  final promo = item['promotion'] is Map
+      ? Map<String, dynamic>.from(item['promotion'] as Map)
+      : <String, dynamic>{};
+  final enabled = promo['enabled'] == true &&
+      promo['discount_type'] == 'amount';
+  final minQty = (promo['min_quantity'] as num?)?.toInt() ?? 1;
+  final discount = (promo['discount_value'] as num?)?.toDouble() ?? 0;
+  final label = enabled
+      ? 'Desde $minQty unidades: \$${_promotionMoney(discount)} de descuento'
+      : 'Sin promoción';
+  return Container(
+    margin: const EdgeInsets.only(top: 12),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: _teal.withValues(alpha: 0.07),
+      border: Border.all(color: _teal, width: 1.2),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        const Icon(Icons.local_offer_outlined, color: _teal, size: 21),
+        const SizedBox(width: 8),
+        const Expanded(child: Text('Promoción / descuento',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _textDark))),
+       if (!locked)
+        PrimaryButton(
+          text: enabled ? 'Editar' : 'Agregar',
+          width: 100,
+          height: 36,
+          fontSize: 13,
+          onPressed: () => _editPromotion(item),
+        ),
+        if (promo.isNotEmpty && !locked)
+          IconButton(
+            tooltip: 'Eliminar promoción',
+            onPressed: () => setState(() => item.remove('promotion')),
+            icon: const Icon(Icons.delete_outline, color: _red),
+          ),
       ]),
+      Text(label, style: const TextStyle(color: _hintGrey, fontSize: 13)),
+    ]),
+  );
+}
+String _promotionMoney(double value) {
+  final parts = value.toStringAsFixed(2).split('.');
+  final whole = parts[0].replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'), (match) => ',');
+  return '$whole.${parts[1]}';
+}
+Future<void> _editPromotion(Map<String, dynamic> item) async {
+  final current = item['promotion'] is Map
+      ? Map<String, dynamic>.from(item['promotion'] as Map)
+      : <String, dynamic>{};
+  final quantityController = TextEditingController(
+    text: ((current['min_quantity'] as num?)?.toInt() ?? 6).toString(),
+  );
+  final initialDiscount = current['discount_type'] == 'amount'
+      ? (current['discount_value'] as num?)?.toDouble() ?? 0.0
+      : 0.0;
+  final valueController = TextEditingController(
+    text: _promotionMoney(initialDiscount),
+  );
+  String? error;
+
+  void changeDiscount(double change) {
+    final currentValue = double.tryParse(
+          valueController.text.replaceAll(',', ''),
+        ) ??
+        0.0;
+    final next = (currentValue + change)
+        .clamp(0.0, 999999999.0)
+        .toDouble();
+    final formatted = _promotionMoney(next);
+    valueController.value = TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
     );
   }
 
-  String _promotionMoney(double value) {
-    final parts = value.toStringAsFixed(2).split('.');
-    final whole = parts[0].replaceAllMapped(
-        RegExp(r'\B(?=(\d{3})+(?!\d))'), (match) => ',');
-    return '$whole.${parts[1]}';
-  }
-
-  Future<void> _editPromotion(Map<String, dynamic> item) async {
-    final current = item['promotion'] is Map
-        ? Map<String, dynamic>.from(item['promotion'] as Map)
-        : <String, dynamic>{};
-    final quantityController = TextEditingController(
-        text: ((current['min_quantity'] as num?)?.toInt() ?? 6).toString());
-    final initialDiscount = (current['discount_value'] as num?)?.toDouble() ?? 10;
-    final initialType = current['discount_type'] == 'amount' ? 'amount' : 'percent';
-    final valueController = TextEditingController(
-      text: initialType == 'percent'
-          ? initialDiscount.toStringAsFixed(0)
-          : _promotionMoney(initialDiscount),
-    );
-    var type = current['discount_type'] == 'amount' ? 'amount' : 'percent';
-    String? error;
-    bool discountExpanded = false;
-    final result = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, updateDialog) => AlertDialog(
-          backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14),
-              side: const BorderSide(color: _teal, width: 1.5)),
-          title: const Text('Promoción', style: TextStyle(fontSize: 18, color: _textDark)),
-          content: SizedBox(
-            width: 360,
-            child: SingleChildScrollView(child: Column(
+  final route = DialogRoute<Map<String, dynamic>>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, updateDialog) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: _teal, width: 1.5),
+        ),
+        title: const Text(
+          'Promoción',
+          style: TextStyle(fontSize: 18, color: _textDark),
+        ),
+        content: SizedBox(
+          width: 360,
+          child: SingleChildScrollView(
+            child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Cantidad mínima de esta forma de venta',
-                    style: TextStyle(color: _textDark, fontSize: 13)),
+                const Text(
+                  'Cantidad mínima de esta forma de venta',
+                  style: TextStyle(color: _textDark, fontSize: 13),
+                ),
                 const SizedBox(height: 7),
                 TextField(
                   controller: quantityController,
                   keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                  ],
                   decoration: InputDecoration(
                     hintText: 'Ejemplo: 6',
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: _borderGrey)),
-                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: _teal, width: 1.5)),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const Text('Tipo de descuento', style: TextStyle(color: _textDark, fontSize: 13)),
-                const SizedBox(height: 7),
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: discountExpanded ? _teal : _borderGrey,
-                      width: discountExpanded ? 1.5 : 1,
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: _borderGrey),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(
+                        color: _teal,
+                        width: 1.5,
+                      ),
                     ),
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => updateDialog(
-                          () => discountExpanded = !discountExpanded,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 15, vertical: 16,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  type == 'percent'
-                                      ? 'Porcentaje (%)'
-                                      : 'Cantidad fija (\$)',
-                                  style: const TextStyle(
-                                    color: _textDark, fontSize: 14,
-                                  ),
-                                ),
-                              ),
-                              Icon(
-                                discountExpanded
-                                    ? Icons.keyboard_arrow_up_rounded
-                                    : Icons.keyboard_arrow_down_rounded,
-                                color: _teal,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (discountExpanded) ...[
-                        const Divider(height: 1, color: _borderGrey),
-                        for (final option in const [
-                          ('percent', 'Porcentaje (%)'),
-                          ('amount', 'Cantidad fija (\$)'),
-                        ])
-                          InkWell(
-                            onTap: () => updateDialog(() {
-                              if (type != option.$1) {
-                                final raw = double.tryParse(
-                                  valueController.text.replaceAll(',', ''),
-                                ) ?? 0;
-                                type = option.$1;
-                                valueController.value = TextEditingValue(
-                                  text: type == 'percent'
-                                      ? raw.round().toString()
-                                      : _promotionMoney(raw),
-                                );
-                              }
-                            }),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 15, vertical: 12,
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    type == option.$1
-                                        ? Icons.check_circle_rounded
-                                        : Icons.radio_button_unchecked_rounded,
-                                    color: type == option.$1
-                                        ? _teal : _borderGrey,
-                                    size: 23,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Text(option.$2, style: const TextStyle(
-                                    color: _textDark, fontSize: 14,
-                                  )),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
-                    ],
-                  ),
                 ),
                 const SizedBox(height: 14),
-                Text(type == 'percent' ? 'Descuento (%)' : 'Descuento (\$)',
-                    style: const TextStyle(color: _textDark, fontSize: 13)),
+                const Text(
+                  'Descuento (\$)',
+                  style: TextStyle(color: _textDark, fontSize: 13),
+                ),
                 const SizedBox(height: 7),
                 TextField(
                   controller: valueController,
-                  keyboardType: TextInputType.number,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  onTapOutside: (_) {
+                    final value = double.tryParse(
+                      valueController.text.replaceAll(',', ''),
+                    );
+                    if (value != null && value.isFinite && value >= 0) {
+                      valueController.text = _promotionMoney(value);
+                    }
+                    FocusManager.instance.primaryFocus?.unfocus();
+                  },
+                  onEditingComplete: () {
+                    final value = double.tryParse(
+                      valueController.text.replaceAll(',', ''),
+                    );
+                    if (value != null && value.isFinite && value >= 0) {
+                      valueController.text = _promotionMoney(value);
+                    }
+                    FocusManager.instance.primaryFocus?.unfocus();
+                  },
                   inputFormatters: [
                     TextInputFormatter.withFunction((oldValue, newValue) {
-                      final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
-                      if (digits.isEmpty) {
-                        return const TextEditingValue(text: '');
+                      final raw = newValue.text.replaceAll(',', '');
+                      if (!RegExp(r'^\d{0,9}(\.\d{0,2})?$')
+                          .hasMatch(raw)) {
+                        return oldValue;
                       }
-                      final number = int.tryParse(digits) ?? 0;
-                      final formatted = type == 'percent'
-                          ? number.toString()
-                          : _promotionMoney(number.toDouble());
+                      final parts = raw.split('.');
+                      final whole = parts[0].replaceAllMapped(
+                        RegExp(r'\B(?=(\d{3})+(?!\d))'),
+                        (match) => ',',
+                      );
+                      final formatted = parts.length > 1
+                          ? '$whole.${parts[1]}'
+                          : whole;
                       return TextEditingValue(
                         text: formatted,
                         selection: TextSelection.collapsed(
@@ -417,52 +359,30 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     }),
                   ],
                   decoration: InputDecoration(
-                    hintText: type == 'percent' ? 'Ejemplo: 10' : 'Ejemplo: 50.00',
+                    hintText: 'Ejemplo: 300.00',
+                    prefixText: '\$ ',
                     suffixIconConstraints: const BoxConstraints(
-                      minWidth: 40, minHeight: 50,
+                      minWidth: 40,
+                      minHeight: 50,
                     ),
                     suffixIcon: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         InkWell(
-                          onTap: () => updateDialog(() {
-                            final currentValue = double.tryParse(
-                              valueController.text.replaceAll(',', ''),
-                            ) ?? 0;
-                            final next = type == 'percent'
-                                ? (currentValue + 1).clamp(0, 100).toDouble()
-                                : currentValue + 1;
-                            final formatted = type == 'percent'
-                                ? next.toInt().toString()
-                                : _promotionMoney(next);
-                            valueController.value = TextEditingValue(
-                              text: formatted,
-                              selection: TextSelection.collapsed(
-                                offset: formatted.length,
-                              ),
-                            );
-                          }),
-                          child: const Icon(Icons.keyboard_arrow_up_rounded,
-                            color: _teal, size: 22),
+                          onTap: () => changeDiscount(1),
+                          child: const Icon(
+                            Icons.keyboard_arrow_up_rounded,
+                            color: _teal,
+                            size: 22,
+                          ),
                         ),
                         InkWell(
-                          onTap: () => updateDialog(() {
-                            final currentValue = double.tryParse(
-                              valueController.text.replaceAll(',', ''),
-                            ) ?? 0;
-                            final next = (currentValue - 1).clamp(0, double.infinity).toDouble();
-                            final formatted = type == 'percent'
-                                ? next.toInt().toString()
-                                : _promotionMoney(next);
-                            valueController.value = TextEditingValue(
-                              text: formatted,
-                              selection: TextSelection.collapsed(
-                                offset: formatted.length,
-                              ),
-                            );
-                          }),
-                          child: const Icon(Icons.keyboard_arrow_down_rounded,
-                            color: _teal, size: 22),
+                          onTap: () => changeDiscount(-1),
+                          child: const Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            color: _teal,
+                            size: 22,
+                          ),
                         ),
                       ],
                     ),
@@ -472,62 +392,88 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: _teal, width: 1.5),
+                      borderSide: const BorderSide(
+                        color: _teal,
+                        width: 1.5,
+                      ),
                     ),
                   ),
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 8),
-                  Text(error!, style: const TextStyle(color: _red, fontSize: 12)),
+                  Text(
+                    error!,
+                    style: const TextStyle(color: _red, fontSize: 12),
+                  ),
                 ],
                 const SizedBox(height: 10),
-                const Text('Opcional. Puedes editar o eliminar esta promoción cuando termine.',
-                    style: TextStyle(color: _hintGrey, fontSize: 12)),
+                const Text(
+                  'Opcional. Puedes editar o eliminar esta promoción cuando termine.',
+                  style: TextStyle(color: _hintGrey, fontSize: 12),
+                ),
               ],
-            )),
+            ),
           ),
-          actions: [
-            OutlinedButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              style: OutlinedButton.styleFrom(foregroundColor: _red,
-                  side: const BorderSide(color: _red),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-              child: const Text('Cancelar'),
-            ),
-            OutlinedButton(
-              onPressed: () {
-                final q = int.tryParse(quantityController.text.trim());
-                final v = double.tryParse(valueController.text.trim().replaceAll(',', ''));
-                if (q == null || q < 2 || v == null || !v.isFinite ||
-                    v <= 0 || (type == 'percent' && v > 100)) {
-                  updateDialog(() => error = 'Ingresa una cantidad mínima de 2 y un descuento válido.');
-                  return;
-                }
-                Navigator.pop(dialogContext, <String, dynamic>{
-                  'enabled': true,
-                  'min_quantity': q,
-                  'discount_type': type,
-                  'discount_value': v,
-                });
-              },
-              style: OutlinedButton.styleFrom(
-                  foregroundColor: _textDark,
-                  backgroundColor: _teal.withValues(alpha: 0.12),
-                  side: const BorderSide(color: _teal, width: 1.5),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-              child: const Text('Guardar'),
-            ),
-          ],
         ),
+        actions: [
+          Row(
+            children: [
+              Expanded(
+                child: CancelButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: PrimaryButton(
+                  text: 'Guardar',
+                  height: 44,
+                  fontSize: 14,
+                  onPressed: () {
+                    final q = int.tryParse(
+                      quantityController.text.trim(),
+                    );
+                    final v = double.tryParse(
+                      valueController.text.trim().replaceAll(',', ''),
+                    );
+                    if (q == null || q < 2) {
+                      updateDialog(() {
+                        error = 'Ingresa una cantidad mínima de 2.';
+                      });
+                      return;
+                    }
+                    if (v == null || !v.isFinite || v <= 0) {
+                      updateDialog(() {
+                        error = 'Ingresa un descuento válido.';
+                      });
+                      return;
+                    }
+                    Navigator.pop(dialogContext, <String, dynamic>{
+                      'enabled': true,
+                      'min_quantity': q,
+                      'discount_type': 'amount',
+                      'discount_value': v,
+                    });
+                  },
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
-    );
-    quantityController.dispose();
-    valueController.dispose();
-    if (result != null && mounted) {
-      setState(() => item['promotion'] = result);
-    }
+    ),
+  );
+  final result = await Navigator.of(
+    context,
+    rootNavigator: true,
+  ).push(route);
+  if (result != null && mounted) {
+    setState(() => item['promotion'] = result);
   }
-
+  await route.completed;
+  quantityController.dispose();
+  valueController.dispose();
+}
   @override
   void initState() {
     super.initState();
@@ -763,7 +709,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         _inventoryIdsByBranch[branchId] = doc.id;
         _selectedBranchIds.add(branchId);
         final controller = _stockControllersByBranch.putIfAbsent(branchId, () => TextEditingController());
-        controller.text = _fmtNum(_numero(data['stock']));
+       final stock = _numero(data['stock']).toInt();
+        controller.text = (stock > 0 ? stock : 0).toString();
       }
       if (_selectedBranchIds.isNotEmpty) {
         _selectedBranchId = _selectedBranchIds.first;
@@ -1021,7 +968,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         setState(() {});
       }
 
-  Widget _priceField(String clave, String typeName) {
+  Widget _priceField(String clave, String typeName, {bool narrow = false}) {
     final controller = _priceControllers[clave];
     if (controller == null) return const SizedBox.shrink();
     void normalizarPrecio() {
@@ -1077,8 +1024,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             prefixText: '\$ ',
             filled: true,
             fillColor: _bloqueado || !_puedeModificarPrecios ? _disabledFill : Colors.white,
+            suffixIconConstraints: narrow
+                ? const BoxConstraints(minWidth: 28, minHeight: 48)
+                : null,
             suffixIcon: SizedBox(
-              width: 40,
+              width: narrow ? 28 : 40,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -1115,8 +1065,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ],
               ),
             ),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              contentPadding: EdgeInsets.symmetric(
+              horizontal: narrow ? 8 : 18,
+              vertical: 12,
+            ),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
               borderSide: const BorderSide(color: _borderGrey),
@@ -1367,39 +1319,28 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   ),
                 ),
                 if (_typeQuery.isNotEmpty &&
-                    !options.any((item) =>
-                        (item['name_type'] ?? '')
-                            .toString()
-                            .trim()
-                            .toLowerCase() ==
-                        _typeQuery)) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed:
-                            _bloqueado || _creatingType ? null : _createType,
-                        icon: _creatingType
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: _teal,
-                                ),
-                              )
-                            : const Icon(Icons.add_rounded),
-                       label: Text('Crear "${_capitalizar(_typeQuery)}"'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.black,
-                          backgroundColor: _teal.withValues(alpha: 0.12),
-                          side: const BorderSide(color: _teal, width: 1.5),
-                        ),
+                      !options.any((item) =>
+                          (item['name_type'] ?? '')
+                              .toString()
+                              .trim()
+                              .toLowerCase() ==
+                          _typeQuery)) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                      child: PrimaryButton(
+                        text: 'Crear "${_capitalizar(_typeQuery)}"',
+                        width: double.infinity,
+                        height: 39,
+                        fontSize: 13,
+                        icon: Icons.add_rounded,
+                        iconSize: 19,
+                        loading: _creatingType,
+                        onPressed: _bloqueado || _creatingType
+                            ? null
+                            : _createType,
                       ),
                     ),
-                  ),
-                ],
+                  ],
                 if (options.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(14),
@@ -1514,28 +1455,37 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     ],
                   ),
                   const SizedBox(height: 18),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      if (constraints.maxWidth < 245) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                 LayoutBuilder(
+                      builder: (context, constraints) {
+                        final narrow = constraints.maxWidth < 440;
+                        if (constraints.maxWidth < 245) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _priceField(clave, name, narrow: true),
+                              const SizedBox(height: 12),
+                              _unitsField(clave, name),
+                            ],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: narrow
+                              ? CrossAxisAlignment.end
+                              : CrossAxisAlignment.start,
                           children: [
-                            _priceField(clave, name),
-                            const SizedBox(height: 12),
-                            _unitsField(clave, name),
+                            Expanded(
+                              flex: narrow ? 3 : 1,
+                              child: _priceField(clave, name, narrow: narrow),
+                            ),
+                            SizedBox(width: narrow ? 8 : 14),
+                            Expanded(
+                              flex: narrow ? 2 : 1,
+                              child: _unitsField(clave, name),
+                            ),
                           ],
                         );
-                      }
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: _priceField(clave, name)),
-                          const SizedBox(width: 14),
-                          Expanded(child: _unitsField(clave, name)),
-                        ],
-                      );
-                    },
-                  ),
+                      },
+                    ),
                   _promotionSection(item, locked: _bloqueado),
                   const SizedBox(height: 16),
                   InkWell(
@@ -2054,27 +2004,17 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
                 if (query.isNotEmpty && !exacta) ...[
                   const SizedBox(height: 10),
-                  SizedBox(
+                  PrimaryButton(
+                    text: '$createLabel "${_capitalizar(query)}"',
                     width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _bloqueado || creando ? null : onCreate,
-                      icon: creando
-                          ? const SizedBox(
-                              width: 17,
-                              height: 17,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: _teal,
-                              ),
-                            )
-                          : const Icon(Icons.add_rounded),
-                      label: Text('$createLabel "${_capitalizar(query)}"'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.black,
-                        backgroundColor: _teal.withValues(alpha: 0.12),
-                        side: const BorderSide(color: _teal, width: 1.5),
-                      ),
-                    ),
+                    height: 39,
+                    fontSize: 13,
+                    icon: Icons.add_rounded,
+                    iconSize: 19,
+                    loading: creando,
+                    onPressed: _bloqueado || creando
+                        ? null
+                        : onCreate,
                   ),
                 ],
                 const SizedBox(height: 10),
@@ -2215,22 +2155,22 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                child: Row(
+                child: 
+                Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton(
+                      child: CancelButton(
                         onPressed: () => Navigator.of(dialogContext).pop(),
-                        style: _cancelStyle,
-                        child: const Text('Cancelar'),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: OutlinedButton(
+                      child: PrimaryButton(
+                        text: 'Aceptar',
+                        height: 44,
+                        fontSize: 14,
                         onPressed: () =>
                             Navigator.of(dialogContext).pop(seleccion),
-                        style: _acceptStyle,
-                        child: const Text('Aceptar'),
                       ),
                     ),
                   ],
@@ -2311,174 +2251,202 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     _clearMessages();
   }
 
-  Widget _campoInventario() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+ Widget _campoInventario() {
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Text(
+        'Inventario',
+        style: TextStyle(
+          color: _textDark,
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      const SizedBox(height: 16),
+      if (!_esEmpleado) ...[
         const Text(
-          'Inventario',
+          'Sucursales del producto',
           style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
             color: _textDark,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
           ),
         ),
-        const SizedBox(height: 16),
-        if (!_esEmpleado) ...[
-          const Text('Sucursales del producto', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: _textDark)),
-          const SizedBox(height: 8),
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: _bloqueado ? null : () => setState(() => _sucursalAbierta = !_sucursalAbierta),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-              decoration: BoxDecoration(color: _bloqueado ? _disabledFill : Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: _sucursalAbierta ? _teal : _borderGrey, width: _sucursalAbierta ? 1.5 : 1)),
-              child: Row(children: [Expanded(child: Text(_selectedBranchIds.isEmpty ? 'Selecciona una o varias sucursales' : '${_selectedBranchIds.length} sucursal(es) seleccionada(s)', style: const TextStyle(color: _textDark, fontSize: 14))), Icon(_sucursalAbierta ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded, color: _teal)]),
-            ),
-          ),
-                  if (_sucursalAbierta)
-            Container(
-              margin: const EdgeInsets.only(top: 6),
-              constraints: const BoxConstraints(maxHeight: 220),
-              decoration: BoxDecoration(
-                  color: Colors.white,
-                  border: Border.all(color: _teal, width: 1.5),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              child: ListView(
-                shrinkWrap: true,
-                children: _branches.map((branch) {
-                  final id = branch['id'].toString();
-                  final selected = _selectedBranchIds.contains(id);
-                  return ListTile(
-                    dense: true,
-                    minLeadingWidth: 0,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 2,
-                    ),
-                   leading: Container(
-                      width: 27,
-                      height: 27,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: selected ? _teal : Colors.white,
-                        border: selected
-                            ? null
-                            : Border.all(
-                                color: _borderGrey,
-                                width: 2.7,
-                              ),
-                      ),
-                      child: selected
-                          ? const Icon(
-                              Icons.check_rounded,
-                              size: 20,
-                              color: Colors.white,
-                            )
-                          : null,
-                    ),
-                    title: Text(
-                      (branch['branch_name'] ?? 'Sucursal').toString(),
-                      style: const TextStyle(
-                        color: _textDark,
-                        fontSize: 15,
-                      ),
-                    ),
-                    onTap: _bloqueado
-                        ? null
-                        : () {
-                            setState(() {
-                              if (!selected) {
-                                _selectedBranchIds.add(id);
-                                _stockControllersByBranch.putIfAbsent(
-                                  id,
-                                  () => TextEditingController(text: '0'),
-                                );
-                              } else if (_selectedBranchIds.length > 1 &&
-                                  !_inventoryIdsByBranch.containsKey(id)) {
-                                _selectedBranchIds.remove(id);
-                              }
-                              _selectedBranchId = _selectedBranchIds.isEmpty
-                                  ? null
-                                  : _selectedBranchIds.first;
-                            });
-                            _clearMessages();
-                          },
-                  );
-                }).toList(),
-              ),
-            ),
-        ],
-        const SizedBox(height: 16),
-        ..._selectedBranchIds.map((id) {
-          final branch = (_allBranches.where((b) => b['id'].toString() == id).isEmpty ? null : _allBranches.firstWhere((b) => b['id'].toString() == id));
-          final branchName = (branch?['branch_name'] ?? 'Sucursal').toString();
-          final controller = _stockControllersByBranch.putIfAbsent(id, () => TextEditingController(text: '0'));
-          final stockLabel = 'Stock - $branchName';
-          return Padding(padding: const EdgeInsets.only(bottom: 14), child: _campo(
-            titulo: stockLabel, controller: controller, hint: 'Ej. 1.5', keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d.,]')), LengthLimitingTextInputFormatter(15)],
-            suffixIcon: SizedBox(width: 38, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              InkWell(onTap: _bloqueado ? null : () => _cambiarExistenciasSucursal(id, 1), child: const SizedBox(height: 23, width: 36, child: Icon(Icons.keyboard_arrow_up_rounded, color: _teal, size: 21))),
-              InkWell(onTap: _bloqueado ? null : () => _cambiarExistenciasSucursal(id, -1), child: const SizedBox(height: 23, width: 36, child: Icon(Icons.keyboard_arrow_down_rounded, color: _teal, size: 21))),
-            ])),
-          ));
-        }),
-        const Text('Indica las existencias de cada sucursal.', style: TextStyle(color: _hintGrey, fontSize: 12, height: 1.4)),
-        const SizedBox(height: 16),
-        _dateField(
-          label: 'Fecha de entrada',
-          value: _entryDate,
-          onTap: () async {
-            if (_bloqueado) return;
-            final date = await _mostrarCalendario(
-              fechaInicial: _entryDate ?? DateTime.now(),
-              fechaMinima: DateTime(2000),
-              fechaMaxima: DateTime(2100),
+        const SizedBox(height: 8),
+        SearchableDropdown(
+          inline: true,
+          text: _selectedBranchIds.isEmpty
+              ? 'Selecciona una o varias sucursales'
+              : '${_selectedBranchIds.length} sucursal(es) seleccionada(s)',
+          searchHint: 'Buscar sucursal...',
+          height: 52,
+          width: double.infinity,
+          multiple: true,
+          enabled: !_bloqueado,
+          options: _branches.map((branch) {
+            return MapEntry(
+              branch['id'].toString(),
+              (branch['branch_name'] ?? 'Sucursal').toString(),
             );
-            if (date == null || !mounted) return;
+          }).toList(),
+          selectedValues: _selectedBranchIds.toSet(),
+          onChanged: (values) {
+            if (_bloqueado || !mounted) return;
+            final next = <String>{
+              ...values,
+              ..._selectedBranchIds.where(
+                (id) => _inventoryIdsByBranch.containsKey(id),
+              ),
+            };
+            if (next.isEmpty) return;
             setState(() {
-              _entryDate = date;
-              if (_expiryDate != null &&
-                  _expiryDate!
-                      .isBefore(DateTime(date.year, date.month, date.day))) {
-                _expiryDate = null;
+              _selectedBranchIds
+                ..clear()
+                ..addAll(next);
+              for (final id in _selectedBranchIds) {
+                _stockControllersByBranch.putIfAbsent(
+                  id,
+                  () => TextEditingController(text: '0'),
+                );
               }
+              _selectedBranchId = _selectedBranchIds.first;
             });
             _clearMessages();
           },
         ),
-        const SizedBox(height: 16),
-        _dateField(
-          label: 'Fecha de caducidad (opcional)',
-          value: _expiryDate,
-          onTap: () async {
-            if (_bloqueado) return;
-            final entrada = _entryDate;
-            final date = await _mostrarCalendario(
-              fechaInicial: _expiryDate ?? entrada ?? DateTime.now(),
-              fechaMinima: entrada == null
-                  ? DateTime(2000)
-                  : DateTime(entrada.year, entrada.month, entrada.day),
-              fechaMaxima: DateTime(2100),
-            );
-            if (date == null || !mounted) return;
-            setState(() => _expiryDate = date);
-            _clearMessages();
-          },
-          onClear: _expiryDate == null
-              ? null
-              : () {
-                  setState(() => _expiryDate = null);
-                  _clearMessages();
-                },
-        ),
       ],
-    );
-  }
-
+      const SizedBox(height: 16),
+      ..._selectedBranchIds.map((id) {
+        final branch = _allBranches.firstWhere(
+          (b) => b['id'].toString() == id,
+          orElse: () => <String, dynamic>{},
+        );
+        final branchName =
+            (branch['branch_name'] ?? 'Sucursal').toString();
+        final controller = _stockControllersByBranch.putIfAbsent(
+          id,
+          () => TextEditingController(text: '0'),
+        );
+        final stockLabel = 'Stock - $branchName';
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: _campo(
+            titulo: stockLabel,
+            controller: controller,
+            hint: 'Ej. 1.5',
+            keyboardType: const TextInputType.numberWithOptions(
+              decimal: true,
+            ),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(
+                RegExp(r'[\d.,]'),
+              ),
+              LengthLimitingTextInputFormatter(15),
+            ],
+            suffixIcon: SizedBox(
+              width: 38,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  InkWell(
+                    onTap: _bloqueado
+                        ? null
+                        : () => _cambiarExistenciasSucursal(id, 1),
+                    child: const SizedBox(
+                      height: 23,
+                      width: 36,
+                      child: Icon(
+                        Icons.keyboard_arrow_up_rounded,
+                        color: _teal,
+                        size: 21,
+                      ),
+                    ),
+                  ),
+                  InkWell(
+                    onTap: _bloqueado
+                        ? null
+                        : () => _cambiarExistenciasSucursal(id, -1),
+                    child: const SizedBox(
+                      height: 23,
+                      width: 36,
+                      child: Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: _teal,
+                        size: 21,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }),
+      const Text(
+        'Indica las existencias de cada sucursal.',
+        style: TextStyle(
+          color: _hintGrey,
+          fontSize: 12,
+          height: 1.4,
+        ),
+      ),
+      const SizedBox(height: 16),
+      _dateField(
+        label: 'Fecha de entrada',
+        value: _entryDate,
+        onTap: () async {
+          if (_bloqueado) return;
+          final date = await _mostrarCalendario(
+            fechaInicial: _entryDate ?? DateTime.now(),
+            fechaMinima: DateTime(2000),
+            fechaMaxima: DateTime(2100),
+          );
+          if (date == null || !mounted) return;
+          setState(() {
+            _entryDate = date;
+            if (_expiryDate != null &&
+                _expiryDate!.isBefore(
+                  DateTime(date.year, date.month, date.day),
+                )) {
+              _expiryDate = null;
+            }
+          });
+          _clearMessages();
+        },
+      ),
+      const SizedBox(height: 16),
+      _dateField(
+        label: 'Fecha de caducidad (opcional)',
+        value: _expiryDate,
+        onTap: () async {
+          if (_bloqueado) return;
+          final entrada = _entryDate;
+          final date = await _mostrarCalendario(
+            fechaInicial: _expiryDate ?? entrada ?? DateTime.now(),
+            fechaMinima: entrada == null
+                ? DateTime(2000)
+                : DateTime(
+                    entrada.year,
+                    entrada.month,
+                    entrada.day,
+                  ),
+            fechaMaxima: DateTime(2100),
+          );
+          if (date == null || !mounted) return;
+          setState(() => _expiryDate = date);
+          _clearMessages();
+        },
+        onClear: _expiryDate == null
+            ? null
+            : () {
+                setState(() => _expiryDate = null);
+                _clearMessages();
+              },
+      ),
+    ],
+  );
+}
   void _regresar() {
     Navigator.of(context).maybePop();
   }
@@ -2514,7 +2482,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       _newTypeController.clear();
       _typeQuery = '';
       _categoriaAbierta = false;
-      _sucursalAbierta = false;
       _tiposAbiertos = false;
       _nuevaImagen = null;
       _nuevaImagenBytes = null;
@@ -2586,22 +2553,22 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 24),
-                Row(
+               Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton(
+                      child: CancelButton(
                         onPressed: () =>
                             Navigator.of(dialogContext).pop(false),
-                        style: _cancelStyle,
-                        child: const Text('Cancelar'),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(true),
-                        style: _acceptStyle,
-                        child: const Text('Aceptar'),
+                      child: PrimaryButton(
+                        text: 'Aceptar',
+                        height: 44,
+                        fontSize: 14,
+                        onPressed: () =>
+                            Navigator.of(dialogContext).pop(true),
                       ),
                     ),
                   ],
@@ -2788,7 +2755,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       _editando = false;
       _guardando = false;
       _categoriaAbierta = false;
-      _sucursalAbierta = false;
       _tiposAbiertos = false;
     });
     _showSuccess('Producto actualizado correctamente.');
@@ -3090,36 +3056,18 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                           height: 1,
                         ),
                         const SizedBox(height: 24),
-                        if (!_editando)
-                          Center(
-                            child: SizedBox(
-                              width: esMovil ? double.infinity : 420,
-                              height: 52,
-                              child: OutlinedButton.icon(
+                       if (!_editando)
+                            Center(
+                              child: PrimaryButton(
+                                text: 'Editar producto',
+                                icon: Icons.edit_outlined,
+                                iconSize: 19,
+                                fontSize: 15,
+                                width: esMovil ? double.infinity : 420,
+                                height: 52,
                                 onPressed: _editar,
-                                icon: const Icon(
-                                  Icons.edit_outlined,
-                                  size: 19,
-                                ),
-                                label: const Text('Editar producto'),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: _textDark,
-                                  backgroundColor: const Color(0xFFEAF7F9),
-                                  side: const BorderSide(
-                                    color: _teal,
-                                    width: 1.6,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  textStyle: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
                               ),
                             ),
-                          ),
                         if (_editando) ...[
                           if (_guardando)
                             const Center(
@@ -3144,8 +3092,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                               children: [
                                 SizedBox(
                                   height: 50,
-                                  child: GuardarButton(
-                                    onPressed: _guardar,
+                                  child: PrimaryButton(
+                                    text: 'Guardar',
+                                    height: 50,
+                                    fontSize: 14,
+                                    onPressed: _guardando ? null : _guardar,
                                   ),
                                 ),
                                 const SizedBox(height: 12),
@@ -3172,8 +3123,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                                 SizedBox(
                                   width: 200,
                                   height: 50,
-                                  child: GuardarButton(
-                                    onPressed: _guardar,
+                                 child: PrimaryButton(
+                                    text: 'Guardar',
+                                    height: 44,
+                                    fontSize: 14,
+                                    onPressed: _guardando ? null : _guardar,
                                   ),
                                 ),
                               ],

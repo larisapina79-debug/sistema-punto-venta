@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
 import 'password_recovery_screen.dart';
 import '../../services/cash_closure_service.dart';
+
 const Color _bg = Color(0xFF111A1B);
 const Color _greenText = Color.fromARGB(255, 99, 183, 196);
 const Color _cardBg = Color(0xFF0D1516);
@@ -15,6 +16,7 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _userCtrl = TextEditingController();
   final TextEditingController _passCtrl = TextEditingController();
+  final FocusNode _passwordFocus = FocusNode();
   bool _loading = false;
   bool _verPassword = false;
   String _mensajeError = '';
@@ -25,6 +27,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _mensajeError = mensaje;
     });
+    if (_bloqueado) return;
     _mensajeTimer = Timer(const Duration(seconds: 3), () {
       if (!mounted) return;
       setState(() {
@@ -33,6 +36,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
   void _limpiarError() {
+    if (_bloqueado) return;
     _mensajeTimer?.cancel();
     if (!mounted || _mensajeError.isEmpty) return;
     setState(() {
@@ -40,11 +44,47 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
   static const int _maxIntentos = 4;
+  static const Duration _duracionBloqueo = Duration(minutes: 1);
+  Timer? _bloqueoTimer;
+  DateTime? _finBloqueo;
+  int _segundosRestantes = 0;
+  bool get _bloqueado => _segundosRestantes > 0;
+  String get _tiempoRestante {
+    final minutos = (_segundosRestantes ~/ 60).toString().padLeft(2, '0');
+    final segundos = (_segundosRestantes % 60).toString().padLeft(2, '0');
+    return '$minutos:$segundos';
+  }
+
+  void _iniciarBloqueo() {
+    _bloqueoTimer?.cancel();
+    _mensajeTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _finBloqueo = DateTime.now().add(_duracionBloqueo);
+      _segundosRestantes = _duracionBloqueo.inSeconds;
+    });
+    _bloqueoTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final restantes = _finBloqueo!.difference(DateTime.now()).inMilliseconds;
+      setState(() {
+        _segundosRestantes = restantes <= 0 ? 0 : (restantes / 1000).ceil();
+        if (_segundosRestantes == 0) {
+          _intentosFallidos = 0;
+          _ultimoUsuarioFallido = '';
+          _mensajeError = '';
+          _finBloqueo = null;
+          timer.cancel();
+        }
+      });
+    });
+  }
   int _intentosFallidos = 0;
   String _ultimoUsuarioFallido = '';
   static const String _mensajeSinAcceso =
-      'Superaste los $_maxIntentos intentos. Acércate con tu supervisor o '
-      'administrador para que te restablezca la contraseña.';
+      'Superaste los $_maxIntentos intentos permitidos. Intenta nuevamente en 1 minuto.';
   static const String _mensajeUsuarioDesactivado =
       'Tu cuenta está desactivada. Comunícate con el administrador.';
   static const String _mensajeSucursalDesactivada = 'Sucursal desactivada';
@@ -58,17 +98,20 @@ class _LoginScreenState extends State<LoginScreen> {
     }
     _intentosFallidos++;
     if (_intentosFallidos >= _maxIntentos) {
+      _iniciarBloqueo();
       return _mensajeSinAcceso;
     }
     return _mensajeCredencialesIncorrectas;
   }
-  @override
-  void dispose() {
-    _mensajeTimer?.cancel();
-    _userCtrl.dispose();
-    _passCtrl.dispose();
-    super.dispose();
-  }
+ @override
+void dispose() {
+  _bloqueoTimer?.cancel();
+  _mensajeTimer?.cancel();
+  _userCtrl.dispose();
+  _passCtrl.dispose();
+  _passwordFocus.dispose();
+  super.dispose();
+}
 void _abrirRecuperacion() {
   showDialog<void>(
     context: context,
@@ -132,6 +175,7 @@ void _abrirRecuperacion() {
   }
  
 Future<void> _login() async {
+  if (_loading || _bloqueado) return;
   final String userName = _userCtrl.text.trim();
   final String password = _passCtrl.text;
   if (userName.isEmpty || password.isEmpty) {
@@ -240,7 +284,8 @@ Future<void> _login() async {
     if (texto.contains('desactivado')) {
       _mostrarError(_mensajeUsuarioDesactivado);
     } else if (texto.contains('too-many-requests')) {
-      _mostrarError(_mensajeSinAcceso);
+      _iniciarBloqueo();
+      _mostrarError('Demasiados intentos. Intenta nuevamente más tarde.');
     } else if (credencialesInvalidas) {
       _mostrarError(_registrarIntentoFallido(userName));
     } else {
@@ -249,13 +294,19 @@ Future<void> _login() async {
         '${texto.replaceFirst('Exception: ', '')}',
       );
     }
-  } finally {
-    if (mounted) {
-      setState(() {
-        _loading = false;
-      });
-    }
+ } finally {
+  if (mounted) {
+    setState(() {
+      _loading = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_mensajeError.isNotEmpty) {
+        _passwordFocus.requestFocus();
+      }
+    });
   }
+}
 }
 
   Widget _title({
@@ -385,13 +436,16 @@ Future<void> _login() async {
           height: fieldHeight,
           child: TextField(
             controller: controller,
+            focusNode: obscure ? _passwordFocus : null,
+            enabled: true,
+            readOnly: _loading,
             obscureText: obscure ? !_verPassword : false,
             cursorColor: _greenText,
               onChanged: (_) {
               _limpiarError();
             },
             onSubmitted: (_) {
-              if (obscure && !_loading) {
+              if (obscure && !_loading && !_bloqueado) {
                 _login();
               }
             },
@@ -458,7 +512,7 @@ Future<void> _login() async {
     height: 52,
     width: double.infinity,
     child: OutlinedButton(
-      onPressed: _loading ? null : _login,
+      onPressed: (_loading || _bloqueado) ? null : _login,
       style: OutlinedButton.styleFrom(
         backgroundColor: relleno,
         foregroundColor: Colors.black,
@@ -535,7 +589,7 @@ Future<void> _login() async {
           ),
         ),
         SizedBox(height: desktop ? 26 : 20),
-        if (_mensajeError.isNotEmpty) ...[
+        if (_mensajeError.isNotEmpty || _bloqueado) ...[
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(
@@ -560,7 +614,9 @@ Future<void> _login() async {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    _mensajeError,
+                    _bloqueado
+                        ? 'Acceso temporalmente bloqueado. Intenta nuevamente en $_tiempoRestante.'
+                        : _mensajeError,
                     style: const TextStyle(
                       color: Color(0xFFFFB4AB),
                       fontSize: 14,
