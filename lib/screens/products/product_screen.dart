@@ -155,10 +155,13 @@ class _ProductScreenState extends State<ProductScreen>with SingleTickerProviderS
           };
           _globalCategories = snapshot.docs.where((doc) =>
               doc.data()['status_category'] != false).map((doc) => doc.id).toSet();
-          if (_categoryFilter != null && _categoryFilter != '__none__' &&
-              !_globalCategories.contains(_categoryFilter)) _categoryFilter = null;
-          _page = 0;
-        });
+         if (_categoryFilter != null &&
+          _categoryFilter != '__none__' &&
+          !_globalCategories.contains(_categoryFilter)) {
+        _categoryFilter = null;
+      }
+      _page = 0;
+      });
       },
       onError: (e) => debugPrint('Error al cargar categorías: $e'),
     );

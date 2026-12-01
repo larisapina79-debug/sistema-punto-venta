@@ -12,8 +12,6 @@ import '../products/product_screen.dart';
 import '../../services/auth_service.dart';
 import '../../services/user_services.dart';
 
-
-
 const _red = Color(0xFFF4512A);
 const _borderGrey = Color(0xFFE0E0E0);
 const _accent = Color.fromARGB(255, 99, 183, 196);

@@ -6,6 +6,7 @@ import '../../services/auth_service.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/cancel.dart';
 import '../../services/cash_closure_service.dart';
+
 const Color _kGreen = Color.fromARGB(255, 99, 183, 196);
 const Color _green = Color.fromARGB(255, 99, 183, 196);
 const Color _greenLight = Color.fromARGB(255, 99, 183, 196);

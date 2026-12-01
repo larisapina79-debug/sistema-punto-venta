@@ -1656,7 +1656,7 @@ void cancelCustomOrderProduct() {
     }
     final cashReceived = OrderService.round2(advancePayments
         .where(isCashPayment)
-        .fold<double>(0, (sum, payment) => sum + parseNum(
+        .fold<double>(0, (total, payment) => total + parseNum(
           (payment['controller'] as TextEditingController).text)));
     if (changeAmount > cashReceived) {
       showError('El excedente debe poder devolverse en efectivo.');
