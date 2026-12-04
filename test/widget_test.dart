@@ -1,30 +1,95 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:puntoventa/main.dart';
+import 'package:puntoventa/services/sale_service.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  group('Pruebas de ventas', () {
+    test('Convertir importe con formato monetario', () {
+      expect(SaleService.number(r'$1,500.50'), 1500.50);
+    });
+    test('Convertir cantidades negativas', () {
+      expect(SaleService.number('-20'), -20);
+    });
+    test('Convertir valores vacios', () {
+      expect(SaleService.number(null), 0);
+      expect(SaleService.number(''), 0);
+    });
+    test('Redondear importes monetarios', () {
+      expect(SaleService.roundMoney(125.456), 125.46);
+    });
+    test('Aplicar promocion de cantidad fija', () {
+      final promotion = {
+        'enabled': true,
+        'min_quantity': 2,
+        'discount_type': 'amount',
+        'discount_value': 20
+      };
+      expect(SaleService.promotionDiscount(promotion, 2, 100), 20);
+    });
+    test('No aplicar promocion sin cantidad minima', () {
+      final promotion = {
+        'enabled': true,
+        'min_quantity': 2,
+        'discount_type': 'amount',
+        'discount_value': 20
+      };
+      expect(SaleService.promotionDiscount(promotion, 1, 100), 0);
+    });
+    test('No aplicar promociones desactivadas', () {
+      final promotion = {
+        'enabled': false,
+        'min_quantity': 2,
+        'discount_type': 'amount',
+        'discount_value': 20
+      };
+      expect(SaleService.promotionDiscount(promotion, 2, 100), 0);
+    });
+    test('Evitar descuentos superiores al importe', () {
+      final promotion = {
+        'enabled': true,
+        'min_quantity': 2,
+        'discount_type': 'amount',
+        'discount_value': 300
+      };
+      expect(SaleService.promotionDiscount(promotion, 2, 100), 200);
+    });
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  group('Pruebas de roles y sucursales', () {
+    test('Identificar rol administrador', () {
+      expect(SaleService.roleOf({'role_user': 'Administrador'}),
+          'administrador');
+    });
+    test('Identificar rol supervisor', () {
+      expect(SaleService.roleOf({'role_user': 'Supervisor'}),
+          'supervisor');
+    });
+    test('Identificar rol empleado', () {
+      expect(SaleService.roleOf({'role_user': 'Empleado'}),
+          'empleado');
+    });
+    test('Identificar sucursales asignadas', () {
+      expect(SaleService.branchIds(['sucursal1', 'sucursal2']),
+          {'sucursal1', 'sucursal2'});
+    });
+    test('Evitar sucursales duplicadas', () {
+      expect(SaleService.branchIds(['sucursal1', 'sucursal1']),
+          {'sucursal1'});
+    });
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  group('Pruebas de formas de pago', () {
+    test('Identificar forma de pago activa', () {
+      expect(SaleService.paymentMethodActive({
+        'payment_methods_status': true
+      }), isTrue);
+    });
+    test('Identificar forma de pago desactivada', () {
+      expect(SaleService.paymentMethodActive({
+        'payment_methods_status': false
+      }), isFalse);
+    });
+    test('Identificar forma de pago inexistente', () {
+      expect(SaleService.paymentMethodActive(null), isFalse);
+    });
   });
 }
